@@ -6,7 +6,7 @@
 > 该提示同样显示在程序界面的「**控制中心**」页顶部横幅与「**关于**」页中（中 / 英 / 俄三语），安装与启动不做任何机型校验或限制。
 >
 > 运行环境：上述 Redrix 设备安装 Windows 11 + CoolStar 驱动套件（`C:\Program Files\crosec\ectool.exe`）
-> 版本：**1.3**（2026-12-25）　作者：WorkBuddy AI
+> 版本：**1.4**（2026-12-25）　作者：WorkBuddy AI
 
 CrosKeys 是一个单文件常驻小工具（Apple 风格界面，PySide6 实现），用来解决 **Chromebook 标准键盘（15 键顶排）与 Windows 标准键盘之间的冲突**，并把手动控制能力补上：
 
@@ -20,6 +20,7 @@ CrosKeys 是一个单文件常驻小工具（Apple 风格界面，PySide6 实现
 - **v1.2 新增**：菜单逻辑重整为 5 页（控制中心 / 键盘映射 / 设备控制 / 设置 / 关于）；设置页可切换**亮色 / 暗色主题**与**中文 / English / Русский 语言**（实时生效）；修复**亮度快捷键卡顿**；控制中心与关于页显示「仅适用于 Redrix 设备」提示横幅
 - **v1.3 新增**：屏幕亮度分级可调——设置页「亮度步进」可选 1% / 2% / 5% / 10%（默认 5%，共 21 级；按住连发步长减半），解决亮度快捷键只有 10% 一档、分级太少的问题
 - **v1.3 修订**：全量代码审查——修复跨线程 COM 复用、配置迁移残留 `top_labels`、CapsLock 连续切换竞态、浏览器键名错位等缺陷；清理无用图标 / 函数 / 配置项；轮询交替采集、`fan_count` 缓存、日志文件轮转、`optimize=1` 等效率优化（详见第十五节）
+- **v1.4 新增**：触摸屏适配——页面支持手指惯性滑动（QScroller），滑块可直接用手指拖动且不触发翻页，全部按钮 / 开关 / 分段控件 / 菜单放大到适合手指点击的尺寸，动作下拉菜单按类别拆成 7 个子菜单（详见第十六节）
 - 所有动作都可在界面里**重新录制按键**
 
 ---
@@ -28,7 +29,7 @@ CrosKeys 是一个单文件常驻小工具（Apple 风格界面，PySide6 实现
 
 | 文件 | 说明 |
 |---|---|
-| `CrosKeys.exe` | 单文件程序（46,970,364 字节，约 45 MB，已内置 Python 3.13 + PySide6 运行库，目标机无需安装 Python；清单为 `requireAdministrator`，启动会弹一次 UAC） |
+| `CrosKeys.exe` | 单文件程序（46,972,257 字节，约 45 MB，已内置 Python 3.13 + PySide6 运行库，目标机无需安装 Python；清单为 `requireAdministrator`，启动会弹一次 UAC） |
 | `install.ps1` | 安装脚本（需管理员）：复制到 `%LOCALAPPDATA%\Programs\CrosKeys`、建开始菜单快捷方式、注册登录计划任务（最高权限、免 UAC 自启）、清理旧自启项与旧背光守护、启动 |
 | `使用说明.md` | 本文件 |
 | `源代码\` | 完整 Python 源码（与工作区 `croskeys\` 同步）与 `probe\` 实测脚本 |
@@ -80,7 +81,7 @@ Remove-Item -Recurse -Force "$env:APPDATA\CrosKeys"
 
 ## 三、界面（v1.2：5 个页面）
 
-左侧 228px 侧边栏 + 系统托盘（关闭窗口最小化到托盘，双击图标打开），侧边栏底部显示版本号 `v1.3`。
+左侧 228px 侧边栏 + 系统托盘（关闭窗口最小化到托盘，双击图标打开），侧边栏底部显示版本号 `v1.4`。
 
 | 页面 | 图标 | 功能 |
 |---|---|---|
@@ -362,7 +363,7 @@ CrosKeys.exe (PyInstaller onefile, windowed, requireAdministrator)
 | 配置迁移 | 旧版 config 载入后 `version` 升为 3，补齐 `ui.theme=light`、`ui.language=zh`、`touchpad.enabled=true`，22 条绑定，9 个退役绑定已移除 |
 | 截图核对 | `probe\shot.py [输出目录] [light\|dark] [zh\|en\|ru]` 输出 `{page}_{theme}_{lang}.png`（control / keyboard / device / settings / about），已逐张核对中文亮色、中文暗色、英文亮色、俄文暗色，无溢出/截断 |
 | install.ps1 | 在管理员 PowerShell 下完整跑通：复制、快捷方式、注册计划任务（登录延迟 3s / Highest / Interactive / `--minimized`）、清理旧 Run 值、启动 |
-| 安装一致性 | 备份目录 `CrosKeys.exe` 与 `%LOCALAPPDATA%\Programs\CrosKeys\CrosKeys.exe` SHA-256 均为 `1512DEA5…3BCAC6`（v1.3 修订版），46,970,364 字节，计划任务 `\CrosKeys` Running |
+| 安装一致性 | 备份目录 `CrosKeys.exe` 与 `%LOCALAPPDATA%\Programs\CrosKeys\CrosKeys.exe` SHA-256 均为 `9A87EDE7…595A65`（v1.4），46,972,257 字节，计划任务 `\CrosKeys` Running |
 | 亮度步进设置（v1.3） | 设置页「通用」卡片显示「亮度步进」分段（1% / 2% / 5% / 10%，默认 5%），截图核对对齐正常；配置迁移后 `version=4`、`brightness.step=5`，既有 `ui.theme=dark`、22 条绑定与充电设置保持不变 |
 | 设备提示横幅 | 控制中心顶部与关于页均显示琥珀色「仅适用于 Redrix 设备」横幅，中文亮色、俄文暗色截图核对无溢出/截断；仅文字提示，无安装或启动限制 |
 | 开机自启 | 计划任务 `\CrosKeys`，`HKCU\...\Run\CrosKeys` 已删除（单入口） |
@@ -435,3 +436,35 @@ CrosKeys.exe (PyInstaller onefile, windowed, requireAdministrator)
 | `probe\shot.py`（light/zh、dark/ru 共 10 张） | 无溢出、无截断，关于页四项状态全部「已连接/可用」 |
 | `probe\functest2.py`（对安装版发真实按键） | Ctrl+Alt+C 大小写 `False→True→False`；Ctrl+Alt+T 触摸板 `True→False→True`；F8 背光 `37%→40%`，触摸板重开后 1.6 s 自动恢复 `26214` |
 | 安装与状态 | 新 exe SHA-256 `1512dea5…3bcac6`，46,970,364 字节，备份与安装位置一致；计划任务 `\CrosKeys` Running；启动日志 `hook installed: True`、`stopped crosecservice=True`；背光 PWM `24253`（37%）；充电 `IDLE`；配置 `version=4`、`brightness.step=5`、无 `top_labels`、22 条绑定 |
+
+---
+
+## 十六、触摸屏适配（v1.4，2026-12-25）
+
+本机（HP Elite Dragonfly Chromebook，Redrix）带触摸屏，v1.4 针对手指操作做了整套适配：
+
+| 项目 | v1.3 及以前 | v1.4 |
+|---|---|---|
+| 页面滚动 | 只能用鼠标滚轮 / 右侧细滚动条，手指拖动无反应 | 每个页面滚动区启用 `QScroller` 触摸手势：单指拖动即可滚动，松手带惯性减速（与手机一致）；滚动条加宽到 14px、滑块最小 48px，方便按住拖 |
+| 滑块（背光 / 亮度 / 音量 / 手动风扇） | 高 30px，触屏上拖动会被页面滚动抢走 | 高 42px、轨道 8px、圆点 28px；滑块自身接收并消费触摸事件（`WA_AcceptTouchEvents` + `touchEvent`），手指按住圆点或轨道任意位置拖动都直接改值，页面不会跟着滚 |
+| 开关 ToggleSwitch | 51×31 | 60×38，绘制改为按控件尺寸自适应 |
+| 分段控件 Segmented | 高 32px | 高 40px，圆角与字号同步放大 |
+| 按钮 | 小号 28px / 常规 32px | 小号 34px / 常规 38px，左右内边距加大；背光档位按钮、静音按钮（40×40）同步放大 |
+| 侧边栏导航 | 高 36px | 高 46px，图标 20px、字号 14px |
+| 动作下拉菜单 | 47 项一字排开，超出屏幕高度，触屏上要反复点上下箭头 | 拆成「不执行任何操作」+ 7 个分类子菜单（音量 / 亮度与背光 / 媒体与麦克风 / 系统 / 风扇 / 浏览器 / 发送按键），每项行高约 40px；当前动作所在分类的标题后直接显示当前动作名（如「亮度与背光 · 屏幕亮度 +」） |
+| 菜单 / 提示 | 菜单项内边距 6px | 菜单项内边距 10px、字号 13.5px，子菜单箭头加宽 |
+| 键盘按键录制 | 合成按键不受影响 | 触摸屏点「录制 / 清除」按钮与鼠标一致（触摸点击由 Qt 合成鼠标事件处理） |
+
+**触摸自动化测试**（`probe\t_touch.py`，用 `QTest.touchEvent` 模拟真实触摸点，无需管理员、不碰硬件，全部通过）：
+
+| 测试项 | 结果 |
+|---|---|
+| 5 个页面的滚动区均已挂接触摸手势（`WA_AcceptTouchEvents` + `QScroller.hasScroller`） | 通过 |
+| 在键盘映射页卡片上用单指上滑 / 下滑 | 滚动条 0 → 461 → 45，带惯性且方向正确 |
+| 手指按住背光滑块从 20% 拖到 80% | 值变为 80，收到 2 次 `valueChanged`，页面滚动位置保持 0（不误触翻页） |
+| 手指点按 ToggleSwitch | 状态翻转 |
+| 触摸目标尺寸 | Toggle 60×38、滑块高 42、分段高 40、按钮 34/38、导航 46，控制中心无小于 34px 的可见按钮 |
+| 动作菜单结构 | 顶层 9 项（1 个「不执行」+ 7 个分类 + 分隔线），「亮度与背光 · 屏幕亮度 +」显示当前动作，发送按键子菜单 20 项，触发子菜单项能正确回调 |
+| 手指点按侧边栏 5 个导航项 | 逐一切换页面成功 |
+
+**v1.4 构建与安装**：`CrosKeys.exe` 46,972,257 字节，SHA-256 `9a87ede785d1c013c084131f51db5d198a184066045ba318b465cb5f40595a65`；已安装并启动，计划任务 `\CrosKeys` Running；中 / 英 / 俄三套 15 张截图已重新渲染核对，放大控件后无溢出、无截断。

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Custom Apple-style widgets."""
-from PySide6.QtCore import (QEasingCurve, QRectF, QSize, Qt, QVariantAnimation,
+from PySide6.QtCore import (QEvent, QEasingCurve, QRectF, QSize, Qt, QVariantAnimation,
                             Signal)
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractButton, QFrame, QHBoxLayout, QLabel,
@@ -67,11 +67,15 @@ class Separator(QFrame):
 
 # ------------------------------------------------------------- ToggleSwitch ---
 class ToggleSwitch(QAbstractButton):
+    """Pill switch sized for touch (60 x 38)."""
+
+    W, H = 60, 38
+
     def __init__(self, checked=False, parent=None, color=None):
         super().__init__(parent)
         self.setCheckable(True)
         self.setChecked(checked)
-        self.setFixedSize(51, 31)
+        self.setFixedSize(self.W, self.H)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._offset = 1.0 if checked else 0.0
@@ -95,6 +99,7 @@ class ToggleSwitch(QAbstractButton):
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        w, h = self.width(), self.height()
         off = QColor(theme.TOGGLE_OFF)
         on = self._on_color
         t = self._offset
@@ -105,16 +110,17 @@ class ToggleSwitch(QAbstractButton):
             col.setAlpha(120)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(col)
-        p.drawRoundedRect(QRectF(0.5, 0.5, 50, 30), 15, 15)
-        kx = 2 + t * (51 - 31)
+        p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), h / 2.0, h / 2.0)
+        knob = h - 8.0
+        kx = 4.0 + t * (w - h)
         p.setBrush(QColor(0, 0, 0, 28))
-        p.drawEllipse(QRectF(kx + 1.5, 2.5, 28, 28))
+        p.drawEllipse(QRectF(kx + 1.5, 3.0, knob, knob))
         p.setBrush(QColor(theme.KNOB))
-        p.drawEllipse(QRectF(kx + 1.5, 1.5, 27, 27))
+        p.drawEllipse(QRectF(kx, 2.0, knob, knob))
         p.end()
 
     def sizeHint(self):
-        return QSize(51, 31)
+        return QSize(self.W, self.H)
 
 
 # ------------------------------------------------------------------- Slider ---
@@ -127,11 +133,15 @@ class Slider(QWidget):
         self._value = value
         self._accent = QColor(accent or theme.ACCENT)
         self._drag = False
-        self.setFixedHeight(30)
+        self._touch_id = None
+        self.setFixedHeight(42)          # comfortable finger target
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._pad = 12
+        # take touch events directly so a finger drag adjusts the value instead
+        # of scrolling the page underneath
+        self.setAttribute(Qt.WidgetAttribute.WA_AcceptTouchEvents, True)
+        self._pad = 14
 
     def value(self):
         return self._value
@@ -162,6 +172,27 @@ class Slider(QWidget):
     def mouseReleaseEvent(self, e):
         self._drag = False
 
+    def touchEvent(self, e):
+        pts = e.points()
+        if not pts:
+            e.ignore()
+            return
+        pt = pts[0]
+        if e.type() == QEvent.Type.TouchBegin:
+            if not self.isEnabled():
+                e.ignore()
+                return
+            self._touch_id = pt.id()
+            self._drag = True
+            self.setValue(self._x_to_value(pt.position().x()), emit=True)
+        elif e.type() == QEvent.Type.TouchUpdate:
+            if self._drag and pt.id() == self._touch_id:
+                self.setValue(self._x_to_value(pt.position().x()), emit=True)
+        elif e.type() in (QEvent.Type.TouchEnd, QEvent.Type.TouchCancel):
+            self._drag = False
+            self._touch_id = None
+        e.accept()
+
     def wheelEvent(self, e):
         if self.isEnabled():
             step = 1 if (e.modifiers() & Qt.KeyboardModifier.ShiftModifier) else 3
@@ -177,27 +208,28 @@ class Slider(QWidget):
         x0, x1 = self._pad, w - self._pad
         t = (self._value - self._min) / float(max(1, self._max - self._min))
         kx = x0 + t * (x1 - x0)
-        track_h = 6.0
+        track_h = 8.0
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(theme.TRACK))
-        p.drawRoundedRect(QRectF(x0, cy - track_h / 2, x1 - x0, track_h), 3, 3)
+        p.drawRoundedRect(QRectF(x0, cy - track_h / 2, x1 - x0, track_h), 4, 4)
         accent = QColor(self._accent)
         if not self.isEnabled():
             accent.setAlpha(90)
         p.setBrush(accent)
-        p.drawRoundedRect(QRectF(x0, cy - track_h / 2, max(0.0, kx - x0), track_h), 3, 3)
+        p.drawRoundedRect(QRectF(x0, cy - track_h / 2, max(0.0, kx - x0), track_h), 4, 4)
         # knob
         p.setBrush(QColor(0, 0, 0, 30))
-        p.drawEllipse(QRectF(kx - 11, cy - 10, 24, 24))
+        p.drawEllipse(QRectF(kx - 13, cy - 11, 28, 28))
         p.setBrush(QColor(theme.KNOB))
         p.setPen(QPen(QColor(0, 0, 0, 22), 1))
-        p.drawEllipse(QRectF(kx - 12, cy - 12, 24, 24))
+        p.drawEllipse(QRectF(kx - 14, cy - 14, 28, 28))
         p.end()
 
 
 # --------------------------------------------------------------- Segmented ---
 class Segmented(QWidget):
     changed = Signal(int)
+    H = 40
 
     def __init__(self, items, current=0, parent=None, min_seg=64, pad=26, max_width=None):
         super().__init__(parent)
@@ -206,7 +238,7 @@ class Segmented(QWidget):
         self._min_seg = min_seg
         self._pad = pad
         self._max_width = max_width
-        self.setFixedHeight(32)
+        self.setFixedHeight(self.H)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
@@ -235,7 +267,7 @@ class Segmented(QWidget):
         return self._w
 
     def sizeHint(self):
-        return QSize(self._seg_width() * len(self._items) + 4, 32)
+        return QSize(self._seg_width() * len(self._items) + 4, self.H)
 
     def _index_at(self, x):
         sw = self.width() / float(len(self._items))
@@ -265,18 +297,18 @@ class Segmented(QWidget):
         w, h = self.width(), self.height()
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(theme.SEG_TRACK))
-        p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), 9, 9)
+        p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), 11, 11)
         n = len(self._items)
         sw = w / float(n)
         sel = QRectF(2 + self._index * sw, 2, sw - 4, h - 4)
         # shadow + pill
         p.setBrush(QColor(0, 0, 0, theme.SEG_SHADOW))
-        p.drawRoundedRect(sel.adjusted(0, 1.2, 0, 1.2), 7, 7)
+        p.drawRoundedRect(sel.adjusted(0, 1.2, 0, 1.2), 9, 9)
         p.setBrush(QColor(theme.SEG_PILL))
-        p.drawRoundedRect(sel, 7, 7)
+        p.drawRoundedRect(sel, 9, 9)
         for i, t in enumerate(self._items):
             r = QRectF(i * sw, 0, sw, h)
-            f = theme.font(13, QFont.Weight.DemiBold if i == self._index else QFont.Weight.Medium)
+            f = theme.font(13.5, QFont.Weight.DemiBold if i == self._index else QFont.Weight.Medium)
             p.setFont(f)
             p.setPen(QColor(theme.TEXT if i == self._index else theme.TEXT2))
             fm = QFontMetrics(f)
@@ -290,11 +322,11 @@ class KeyCap(QLabel):
     def __init__(self, text, parent=None, accent=False):
         super().__init__(text, parent)
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setFont(theme.font(12, QFont.Weight.DemiBold))
+        self.setFont(theme.font(12.5, QFont.Weight.DemiBold))
         self._accent = accent
         self.setStyleSheet(
             "QLabel { background: %s; color: %s; border: 1px solid %s; border-bottom: 2px solid %s;"
-            " border-radius: 7px; padding: 3px 9px; }"
+            " border-radius: 8px; padding: 4px 10px; }"
             % (theme.KEYCAP_ACCENT_BG if accent else theme.KEYCAP_BG,
                theme.KEYCAP_ACCENT_FG if accent else theme.KEYCAP_FG,
                theme.KEYCAP_ACCENT_BORDER if accent else theme.KEYCAP_BORDER,
@@ -307,13 +339,13 @@ def make_button(text, kind="secondary", icon_name=None, small=False, parent=None
     btn = QPushButton(text, parent)
     btn.setCursor(Qt.CursorShape.PointingHandCursor)
     btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-    h = 28 if small else 32
+    h = 34 if small else 38
     radius = h // 2
-    fs = 12 if small else 13
-    pad = "0 12px" if small else "0 16px"
+    fs = 12.5 if small else 13.5
+    pad = "0 14px" if small else "0 18px"
     if icon_name:
-        btn.setIcon(icons.pixmap(icon_name, "#FFFFFF" if kind == "primary" else theme.ACCENT, 14, 2.0))
-        btn.setIconSize(QSize(14, 14))
+        btn.setIcon(icons.pixmap(icon_name, "#FFFFFF" if kind == "primary" else theme.ACCENT, 15, 2.0))
+        btn.setIconSize(QSize(15, 15))
     styles = {
         "secondary": ("background: %s; color: %s; border: 1px solid %s;" % (theme.BTN_BG, theme.TEXT, theme.BTN_BORDER),
                       "background: %s; color: %s; border: 1px solid %s;" % (theme.BTN_HOVER, theme.TEXT, theme.BTN_BORDER),
@@ -350,7 +382,7 @@ class NavItem(QAbstractButton):
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.setFixedHeight(36)
+        self.setFixedHeight(46)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self._hover = False
 
@@ -370,17 +402,17 @@ class NavItem(QAbstractButton):
         if sel:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(theme.NAV_SEL_RGB[0], theme.NAV_SEL_RGB[1], theme.NAV_SEL_RGB[2], theme.NAV_SEL_A))
-            p.drawRoundedRect(QRectF(0, 0, w, h), 9, 9)
+            p.drawRoundedRect(QRectF(0, 0, w, h), 11, 11)
         elif self._hover:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(theme.NAV_HOVER_RGB[0], theme.NAV_HOVER_RGB[1], theme.NAV_HOVER_RGB[2], theme.NAV_HOVER_A))
-            p.drawRoundedRect(QRectF(0, 0, w, h), 9, 9)
+            p.drawRoundedRect(QRectF(0, 0, w, h), 11, 11)
         col = theme.ACCENT if sel else theme.TEXT2
-        pm = icons.pixmap(self._icon, col, 18, 1.9)
-        p.drawPixmap(int(12), int((h - 18) / 2), pm)
-        p.setFont(theme.font(13.5, QFont.Weight.DemiBold if sel else QFont.Weight.Medium))
+        pm = icons.pixmap(self._icon, col, 20, 1.9)
+        p.drawPixmap(int(13), int((h - 20) / 2), pm)
+        p.setFont(theme.font(14, QFont.Weight.DemiBold if sel else QFont.Weight.Medium))
         p.setPen(QColor(theme.TEXT if sel else theme.NAV_TEXT))
-        p.drawText(QRectF(40, 0, w - 46, h), int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft), self._text)
+        p.drawText(QRectF(44, 0, w - 50, h), int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft), self._text)
         p.end()
 
 

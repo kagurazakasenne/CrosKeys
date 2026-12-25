@@ -3,8 +3,8 @@
 from PySide6.QtCore import QPoint, QSize, Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu,
-                               QPushButton, QScrollArea, QSizePolicy, QVBoxLayout,
-                               QWidget)
+                               QPushButton, QScrollArea, QScroller, QSizePolicy,
+                               QVBoxLayout, QWidget)
 
 from .. import autostart, ec, i18n
 from ..engine import action_choices, action_label
@@ -14,9 +14,24 @@ from . import icons, theme
 from .widgets import (Card, KeyCap, Segmented, Separator, Slider, ToggleSwitch,
                       hbox, label, make_button)
 
-APP_VERSION = "1.3"
+APP_VERSION = "1.4"
 
 FAN_MODES = ["auto", "quiet", "balanced", "performance", "manual"]
+
+# action picker groups (touch friendly: short menus instead of one long list)
+ACTION_GROUPS = [
+    ("menu.grp_volume", ["volume_up", "volume_down", "volume_mute"]),
+    ("menu.grp_brightness", ["brightness_up", "brightness_down", "cycle_backlight",
+                             "backlight_toggle", "backlight_up", "backlight_down"]),
+    ("menu.grp_media", ["media_play_pause", "media_next", "media_prev", "media_stop", "mic_mute"]),
+    ("menu.grp_system", ["toggle_function_mode", "open_panel", "task_view", "screenshot",
+                         "lock_screen", "capslock_toggle", "touchpad_toggle", "charge_toggle"]),
+    ("menu.grp_fan", ["fan_mode_cycle", "fan_auto"]),
+    ("menu.grp_browser", ["browser_back", "browser_forward", "browser_refresh"]),
+    ("menu.grp_send", ["send:F%d" % i for i in range(1, 13)] +
+     ["send:Delete", "send:Insert", "send:PrintScreen", "send:Apps",
+      "send:Home", "send:End", "send:PageUp", "send:PageDown"]),
+]
 
 
 def fan_mode_labels():
@@ -50,29 +65,39 @@ def assign_chord(cfg, target, chord, with_name=False):
 
 
 def action_menu(parent, current, on_pick):
+    """Grouped action picker: one short submenu per category."""
     m = QMenu(parent)
     m.setStyleSheet(theme.menu_qss())
-    choices = action_choices()
-    sep_at = next((i for i, (aid, _) in enumerate(choices) if aid.startswith("send:F1")), None)
-    for i, (aid, text) in enumerate(choices):
-        if i == sep_at:  # before the F1..F12 block
-            m.addSeparator()
-        act = m.addAction(text)
+    labels = dict(action_choices())
+
+    def add_action(menu, aid):
+        act = menu.addAction(labels.get(aid, aid))
         act.setCheckable(True)
         act.setChecked(aid == current)
         act.triggered.connect(lambda checked=False, a=aid: on_pick(a))
+
+    add_action(m, "none")
+    m.addSeparator()
+    for tkey, ids in ACTION_GROUPS:
+        title = t(tkey)
+        if current in ids:
+            title = "%s  ·  %s" % (title, labels.get(current, current))
+        sub = m.addMenu(title)
+        sub.setStyleSheet(theme.menu_qss())
+        for aid in ids:
+            add_action(sub, aid)
     return m
 
 
 def _record_btn_style(active):
     if active:
         return ("QPushButton { background: %s; color: %s; border: 1px solid %s;"
-                " border-radius: 8px; padding: 0 12px; font-size: 12.5px; font-weight: 500; }"
+                " border-radius: 10px; padding: 0 14px; font-size: 13px; font-weight: 500; }"
                 "QPushButton:hover { background: %s; }"
                 % (theme.ACCENT_SOFT, theme.ACCENT_SOFT_FG, theme.ACCENT_SOFT_BORDER,
                    theme.ACCENT_SOFT_HOVER))
     return ("QPushButton { background: %s; color: %s; border: 1px solid %s;"
-            " border-radius: 8px; padding: 0 12px; font-size: 12.5px; font-weight: 500; }"
+            " border-radius: 10px; padding: 0 14px; font-size: 13px; font-weight: 500; }"
             "QPushButton:hover { background: %s; }"
             % (theme.FILL2, theme.TEXT2, theme.SEPARATOR, theme.FILL_HOVER))
 
@@ -80,10 +105,10 @@ def _record_btn_style(active):
 def _dropdown_style(enabled=True):
     if not enabled:
         return ("QPushButton { background: %s; color: %s; border: 1px solid %s;"
-                " border-radius: 8px; padding: 0 10px 0 12px; font-size: 12.5px; font-weight: 500; }"
+                " border-radius: 10px; padding: 0 12px 0 14px; font-size: 13px; font-weight: 500; }"
                 % (theme.BTN_DISABLED_BG, theme.TEXT3, theme.SEPARATOR))
     return ("QPushButton { background: %s; color: %s; border: 1px solid %s;"
-            " border-radius: 8px; padding: 0 10px 0 12px; font-size: 12.5px; font-weight: 500; }"
+            " border-radius: 10px; padding: 0 12px 0 14px; font-size: 13px; font-weight: 500; }"
             "QPushButton:hover { background: %s; } QPushButton:pressed { background: %s; }"
             % (theme.BTN_BG, theme.TEXT, theme.BTN_BORDER, theme.BTN_HOVER, theme.BTN_PRESS))
 
@@ -107,6 +132,8 @@ class Page(QWidget):
         self.lay.setContentsMargins(34, 26, 34, 34)
         self.lay.setSpacing(18)
         self.scroll.setWidget(self.inner)
+        # kinetic finger scrolling (touchscreen) with the same inertia as a phone
+        QScroller.grabGesture(self.scroll.viewport(), QScroller.ScrollerGestureType.TouchGesture)
         outer.addWidget(self.scroll)
         self.lay.addStretch(0)
 
@@ -179,14 +206,14 @@ class TopRowWidget(QWidget):
         row.addLayout(col)
         row.addStretch(1)
         self.key_btn = make_button(t("common.record_key"), "tinted", small=True)
-        self.key_btn.setFixedWidth(132)
+        self.key_btn.setFixedWidth(142)
         self.key_btn.clicked.connect(self._record)
         row.addWidget(self.key_btn)
         self.btn = QPushButton()
         self.btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.btn.setFixedHeight(30)
-        self.btn.setFixedWidth(176)
+        self.btn.setFixedHeight(36)
+        self.btn.setFixedWidth(190)
         self.btn.setIcon(icons.pixmap("chevron_down", theme.TEXT2, 12, 2.0))
         self.btn.setIconSize(QSize(12, 12))
         self.btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
@@ -454,10 +481,10 @@ class ControlPage(Page):
         vol = Card()
         vol.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.mute_btn = QPushButton()
-        self.mute_btn.setFixedSize(32, 32)
+        self.mute_btn.setFixedSize(40, 40)
         self.mute_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.mute_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.mute_btn.setStyleSheet("QPushButton { background: %s; border: none; border-radius: 16px; }"
+        self.mute_btn.setStyleSheet("QPushButton { background: %s; border: none; border-radius: 20px; }"
                                     "QPushButton:hover { background: %s; }" % (theme.FILL2, theme.FILL_HOVER))
         self.mute_btn.clicked.connect(self._toggle_mute)
         vol.header("speaker", t("control.vol_title"), t("control.vol_sub"), right=self.mute_btn)
@@ -600,8 +627,8 @@ class ControlPage(Page):
             self._syncing = False
             self.vol_pct.setText(t("control.vol_muted") if self.engine.muted else "%d%%" % v)
             name = "speaker_mute" if self.engine.muted else "speaker"
-            self.mute_btn.setIcon(icons.pixmap(name, theme.RED if self.engine.muted else theme.TEXT, 17, 1.9))
-            self.mute_btn.setIconSize(QSize(17, 17))
+            self.mute_btn.setIcon(icons.pixmap(name, theme.RED if self.engine.muted else theme.TEXT, 20, 1.9))
+            self.mute_btn.setIconSize(QSize(20, 20))
         elif key == "function_mode":
             self._syncing = True
             self.fm_toggle.setChecked(bool(self.engine.function_mode))
@@ -734,10 +761,10 @@ class KeyboardPage(Page):
 # ================================================================ device ===
 def _chip_style(active):
     if active:
-        return ("QPushButton { background: %s; color: #FFFFFF; border: none; border-radius: 14px;"
-                " padding: 0 12px; font-size: 12px; font-weight: 600; }" % theme.ACCENT)
-    return ("QPushButton { background: %s; color: %s; border: 1px solid %s; border-radius: 14px;"
-            " padding: 0 12px; font-size: 12px; font-weight: 600; }"
+        return ("QPushButton { background: %s; color: #FFFFFF; border: none; border-radius: 17px;"
+                " padding: 0 14px; font-size: 13px; font-weight: 600; }" % theme.ACCENT)
+    return ("QPushButton { background: %s; color: %s; border: 1px solid %s; border-radius: 17px;"
+            " padding: 0 14px; font-size: 13px; font-weight: 600; }"
             "QPushButton:hover { background: %s; }"
             % (theme.BTN_BG, theme.TEXT, theme.BTN_BORDER, theme.BTN_HOVER))
 

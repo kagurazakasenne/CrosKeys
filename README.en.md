@@ -23,6 +23,7 @@ After installing Windows on a Chromebook, the 15 top-row keys are reported as F1
 - **Fan**: Auto / Quiet / Balanced / Performance / Manual, live RPM, duty cycle and temperatures
 - **Volume / mic mute / media playback**
 - **CapsLock toggle, touchpad on/off, battery charging on/off** (remembered across reboots)
+- **Touchscreen ready**: finger-drag pages with kinetic scrolling, sliders follow your finger without scrolling the page, buttons / switches / segmented controls are finger-sized, and the action menu is grouped into categories
 - **Light / dark theme, 中文 / English / Русский UI**, switched live
 - Starts with Windows (scheduled task, highest privileges, no UAC prompt); closing the window minimizes to the tray
 
@@ -40,7 +41,7 @@ After installing Windows on a Chromebook, the 15 top-row keys are reported as F1
 
 **Requirements**: a Redrix device running Windows 11 with the CoolStar driver package (`C:\Program Files\crosec\ectool.exe` must exist).
 
-1. Open [Releases](../../releases) and download `CrosKeys-v1.3.zip` (or `CrosKeys.exe` directly).
+1. Open [Releases](../../releases) and download `CrosKeys-v1.4.zip` (or `CrosKeys.exe` directly).
 2. Extract it, open an **administrator PowerShell** in that folder and run:
 
    ```powershell
@@ -116,6 +117,7 @@ Scripts in `probe/` were used during development:
 | `t_ui.py` | Theme / language switch, reset bindings |
 | `shot.py [dir] [light\|dark] [zh\|en\|ru]` | Renders the 5 pages to PNG |
 | `functest2.py` | Sends real key presses to the installed app (CapsLock / touchpad / backlight) |
+| `t_touch.py` | Touchscreen checks: simulated finger swipe / slider drag / taps, control sizes, grouped menu |
 
 ## Known limitations
 
@@ -123,6 +125,7 @@ Scripts in `probe/` were used during development:
 - The touchpad switch needs administrator rights; launching the exe manually shows a UAC prompt, the logon task does not.
 - Re-enabling the touchpad briefly blanks the backlight for about a second; it is restored automatically (keyboard-stack behaviour, compensated by the app).
 - Redrix only. Switching theme / language rebuilds the whole window, so a slider being dragged is released.
+- Touch gestures cover page scrolling and controls only; moving / resizing the window stays with the Windows title bar.
 
 Detailed notes, pitfalls and measurements (Chinese): [docs/manual.zh-CN.md](docs/manual.zh-CN.md).
 

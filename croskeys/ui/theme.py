@@ -196,13 +196,13 @@ QScrollArea {{
 }}
 QScrollBar:vertical {{
     background: transparent;
-    width: 10px;
+    width: 14px;
     margin: 2px;
 }}
 QScrollBar::handle:vertical {{
     background: {SCROLL_HANDLE};
-    border-radius: 3px;
-    min-height: 30px;
+    border-radius: 5px;
+    min-height: 48px;
 }}
 QScrollBar::handle:vertical:hover {{
     background: {SCROLL_HANDLE_HOVER};
@@ -217,20 +217,23 @@ QToolTip {{
     background: {TOOLTIP_BG};
     color: {TOOLTIP_FG};
     border: none;
-    padding: 4px 8px;
-    border-radius: 6px;
+    padding: 6px 10px;
+    border-radius: 7px;
+    font-size: 13px;
 }}
 """
 
 
 def menu_qss():
+    """Menus are sized for fingers: taller rows, generous padding."""
     return f"""
-QMenu {{ background: {MENU_BG}; border: 1px solid {MENU_BORDER}; border-radius: 10px; padding: 6px; }}
-QMenu::item {{ padding: 6px 22px 6px 12px; border-radius: 6px; font-size: 13px; color: {MENU_FG}; background: transparent; }}
+QMenu {{ background: {MENU_BG}; border: 1px solid {MENU_BORDER}; border-radius: 12px; padding: 8px; }}
+QMenu::item {{ padding: 10px 26px 10px 16px; border-radius: 8px; font-size: 13.5px; color: {MENU_FG}; background: transparent; }}
 QMenu::item:selected {{ background: {ACCENT}; color: #FFFFFF; }}
 QMenu::item:disabled {{ color: {TEXT3}; }}
-QMenu::separator {{ height: 1px; background: {MENU_SEP}; margin: 5px 8px; }}
+QMenu::separator {{ height: 1px; background: {MENU_SEP}; margin: 6px 10px; }}
 QMenu::indicator {{ width: 0px; }}
+QMenu::right-arrow {{ width: 10px; height: 10px; margin-right: 8px; }}
 """
 
 

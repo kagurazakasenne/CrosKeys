@@ -23,6 +23,7 @@ Chromebook 装 Windows 后，键盘顶排 15 颗键会被识别成 F1–F12 / Ca
 - **风扇**：自动 / 安静 / 平衡 / 性能 / 手动，实时转速、占空比与温度
 - **音量 / 麦克风静音 / 播放控制**
 - **CapsLock 切换、触摸板开关、电池充电开关**（关机后仍记忆）
+- **触摸屏适配**：手指拖动即可带惯性滚动页面，滑块可直接拖动不误触翻页，按钮 / 开关 / 分段控件放大到手指尺寸，动作菜单按类别分组
 - **亮色 / 暗色主题，中文 / English / Русский 界面**，实时切换
 - 开机自启（计划任务，最高权限，不弹 UAC），关闭窗口最小化到托盘
 
@@ -40,7 +41,7 @@ Chromebook 装 Windows 后，键盘顶排 15 颗键会被识别成 F1–F12 / Ca
 
 **前提**：Redrix 设备已安装 Windows 11 与 CoolStar 驱动套件（`C:\Program Files\crosec\ectool.exe` 存在）。
 
-1. 打开 [Releases](../../releases)，下载 `CrosKeys-v1.3.zip`（或直接下载 `CrosKeys.exe`）。
+1. 打开 [Releases](../../releases)，下载 `CrosKeys-v1.4.zip`（或直接下载 `CrosKeys.exe`）。
 2. 解压后，在解压目录打开**管理员 PowerShell**，执行：
 
    ```powershell
@@ -116,6 +117,7 @@ python -m PyInstaller --noconfirm CrosKeys.spec
 | `t_ui.py` | 主题 / 语言切换、恢复默认绑定 |
 | `shot.py [目录] [light\|dark] [zh\|en\|ru]` | 渲染 5 个页面截图 |
 | `functest2.py` | 对安装版发送真实按键，验证 CapsLock / 触摸板 / 背光快捷键 |
+| `t_touch.py` | 触摸屏适配检查：模拟手指滑动 / 拖动滑块 / 点按开关与导航、控件尺寸、分组菜单 |
 
 ## 已知限制
 
@@ -123,6 +125,7 @@ python -m PyInstaller --noconfirm CrosKeys.spec
 - 触摸板开关依赖管理员权限；手动启动 exe 会弹 UAC，计划任务自启不弹。
 - 重新启用触摸板的瞬间背光会闪灭约 1 秒，随后自动恢复（键盘栈的行为，只能补偿）。
 - 仅支持 Redrix；主题 / 语言切换会重建整个窗口，正在拖动的滑块会被松开。
+- 触摸手势只覆盖页面滚动与控件操作；窗口拖动、缩放仍由 Windows 标题栏处理。
 
 更详细的原理、踩坑记录与实测数据见 [docs/manual.zh-CN.md](docs/manual.zh-CN.md)（中文完整手册）。
 
