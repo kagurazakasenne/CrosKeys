@@ -243,7 +243,6 @@ class Engine(QObject):
         self._locked = False
         self._last_reinstall = 0.0
         self._last_br_sync = 0.0
-        self._blank_req = 0.0
         self._br_gen = 0
         self._poll_tick = 0
         self.ec_ok = bool(self.available["ec"])
@@ -560,10 +559,6 @@ class Engine(QObject):
 
         # ---- normal dispatch ---------------------------------------------
         if down:
-            # the user pressed Win+L: Windows locks the session, and the
-            # display is blanked as soon as the lock screen is up
-            if vk == 0x4C and "win" in self._active_mods():
-                self._schedule_blank()
             b = self._swallowed.get(key)
             if b is not None:  # auto-repeat of a swallowed key
                 if self._binding_repeatable(b):
@@ -709,7 +704,6 @@ class Engine(QObject):
             self.log("lock_screen helper=%s" % ok)
             if not ok:
                 threading.Thread(target=user32.LockWorkStation, daemon=True).start()
-            self._schedule_blank()
         elif action_id == "capslock_toggle":
             self.toggle_capslock()
         elif action_id == "touchpad_toggle":
@@ -724,32 +718,6 @@ class Engine(QObject):
             self.sig_state.emit("mic")
 
     # ------------------------------------------------------- capslock / touchpad / charge ---
-    def _schedule_blank(self):
-        """Blank the display once after a lock request (debounced)."""
-        now = time.monotonic()
-        if now - self._blank_req < 1.5:
-            return
-        self._blank_req = now
-        threading.Thread(target=self._blank_after_lock, daemon=True).start()
-
-    def _blank_after_lock(self):
-        """Turn the display off right after the lock screen appears.
-
-        Windows normally keeps the lock screen lit until the display timeout;
-        SC_MONITORPOWER blanks it immediately (works on any Windows install).
-        Waiting for the session to report 'locked' keeps an unlocked desktop
-        from being blanked if locking failed.
-        """
-        t0 = time.monotonic()
-        while time.monotonic() - t0 < 2.0:
-            st = session.lock_state()
-            if st is True or (st is None and time.monotonic() - t0 >= 0.7):
-                break
-            time.sleep(0.05)
-        time.sleep(0.2)               # let the lock screen finish its fade-in
-        ok = ec.monitor_off()
-        self.log("display off=%s" % ok)
-
     def toggle_capslock(self):
         """Synthesise a clean CapsLock tap; the OS toggles the lock state."""
         tap_key(0x14, 0x3A, lift_vks=sorted(self._mods_down))

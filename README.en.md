@@ -23,7 +23,6 @@ After installing Windows on a Chromebook, the 15 top-row keys are reported as F1
 - **Fan**: Auto / Quiet / Balanced / Performance / Manual, live RPM, duty cycle and temperatures
 - **Volume / mic mute / media playback**
 - **CapsLock toggle, touchpad on/off, battery charging on/off** (remembered across reboots)
-- **Lock = screen off**: locking with the lock key (or Win+L) switches the display off right away instead of waiting for the Windows timeout
 - **Touchscreen ready**: finger-drag pages with smooth 60 fps kinetic scrolling, sliders follow your finger without scrolling the page, buttons / switches / segmented controls are finger-sized, and the action menu is grouped into categories
 - **Works out of the box**: the Python runtime, PySide6 and all other dependencies, CoolStar `ectool` / `crosecservice` and the crosec driver packages are bundled inside the exe — a fresh Windows install needs no Python, no separate ectool and no VC++ runtime
 - **Light / dark theme, 中文 / English / Русский UI**, switched live
@@ -74,7 +73,7 @@ Everything CrosKeys needs is packed into the exe: the Python runtime, PySide6 an
 | Mute | System mute | F11 |
 | Volume − | Volume down | F12 |
 | Volume + | Volume up | — |
-| Lock | Lock the screen and turn the display off | — |
+| Lock | Lock the screen | — |
 
 Other defaults: `Ctrl+Backspace` = Delete, `Ctrl+Alt+C` = CapsLock toggle, `Ctrl+Alt+T` = touchpad toggle, `Ctrl+Alt+F` = function-key mode. Everything can be re-recorded on the Key Mapping page.
 
@@ -104,7 +103,6 @@ python -m PyInstaller --noconfirm CrosKeys.spec
 This project is **adapted to the Redrix only**; the hardware constants come from measurements on the real device:
 
 - EC: CoolStar `ectool.exe` 2.0.7 (bundled; an existing `C:\Program Files\crosec` installation takes precedence); keyboard backlight uses PWM channel `kb`; 2 fans; the bundled crosec driver packages are installed automatically when the driver is missing
-- Lock + display off: `LockWorkStation`, wait until the session reports locked, then broadcast the standard Win32 `WM_SYSCOMMAND / SC_MONITORPOWER` — works on any Windows install with no local setup
 - Top-row key codes: reported as F1–F12 in order; Volume+ = CapsLock (`0x14/0x3A`), Lock = Win+L
 - Touchpad: matched through SetupAPI by HID usage page `UP:000D_U:0005` (`HID\ELAN2703&COL02` on this unit)
 - Factory backlight daemon: `crosecservice.exe` (stopped on start, restarted on exit; the bundled copy is used when crosec is not installed)
@@ -118,7 +116,7 @@ Scripts in `probe/` were used during development:
 
 | Script | Purpose |
 |---|---|
-| `t_unit.py` | Pure logic checks (worker queue, config migration, key names, poll alternation, log rotation, bundled ectool resolution / unpacking, lock + display-off call), no hardware access |
+| `t_unit.py` | Pure logic checks (worker queue, config migration, key names, poll alternation, log rotation, bundled ectool resolution / unpacking), no hardware access |
 | `t_brightstep.py` | Brightness steps 1 / 2 / 5% on the real panel |
 | `t_ui.py` | Theme / language switch, reset bindings |
 | `shot.py [dir] [light\|dark] [zh\|en\|ru]` | Renders the 5 pages to PNG |

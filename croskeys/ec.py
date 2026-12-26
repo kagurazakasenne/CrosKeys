@@ -16,8 +16,6 @@ install needs no separate CoolStar crosec installation: ectool is looked up in
 $CROSKEYS_CROSEC_DIR, then C:\\Program Files\\crosec, then the bundled copy,
 which is unpacked once to %LOCALAPPDATA%\\CrosKeys\\crosec.
 """
-import ctypes
-import ctypes.wintypes as wt
 import hashlib
 import os
 import re
@@ -26,16 +24,6 @@ import subprocess
 import sys
 import threading
 import time
-
-user32 = ctypes.WinDLL("user32", use_last_error=True)
-user32.SendMessageTimeoutW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM,
-                                       wt.UINT, wt.UINT, ctypes.POINTER(ctypes.c_size_t)]
-user32.SendMessageTimeoutW.restype = ctypes.c_ssize_t
-HWND_BROADCAST = 0xFFFF
-WM_SYSCOMMAND = 0x0112
-SC_MONITORPOWER = 0xF170
-MONITOR_OFF = 2
-SMTO_ABORTIFHUNG = 0x0002
 
 SYSTEM_DIR = r"C:\Program Files\crosec"
 ECTOOL = os.path.join(SYSTEM_DIR, "ectool.exe")
@@ -324,23 +312,6 @@ def lock_workstation():
                          stderr=subprocess.DEVNULL, close_fds=True,
                          creationflags=CREATE_NO_WINDOW)
         return True
-    except Exception:  # noqa: BLE001
-        return False
-
-
-def monitor_off():
-    """Switch the display off right now, like pressing the monitor's power key.
-
-    Windows keeps the lock screen lit until the display timeout; this standard
-    SC_MONITORPOWER broadcast blanks it immediately on every Windows install
-    (no settings or extra tools needed).  Any key or touch wakes it again.
-    """
-    try:
-        res = ctypes.c_size_t(0)
-        r = user32.SendMessageTimeoutW(HWND_BROADCAST, WM_SYSCOMMAND, SC_MONITORPOWER,
-                                       MONITOR_OFF, SMTO_ABORTIFHUNG, 1000,
-                                       ctypes.byref(res))
-        return bool(r)
     except Exception:  # noqa: BLE001
         return False
 

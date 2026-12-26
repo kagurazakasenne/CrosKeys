@@ -12,7 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from croskeys import config as cfgmod
-from croskeys import ec, i18n, keys, session
+from croskeys import ec, i18n, keys
 from croskeys.engine import Engine, Runner, action_label
 from croskeys.ui.pages import assign_chord
 
@@ -212,27 +212,6 @@ finally:
         os.environ["CROSKEYS_CROSEC_DIR"] = saved_env
     shutil.rmtree(tmp3, ignore_errors=True)
 
-# ------------------------------------------------------------ monitor off ---
-class _FakeUser32:
-    def __init__(self):
-        self.calls = []
-
-    def SendMessageTimeoutW(self, *a):
-        self.calls.append(a)
-        return 1
-
-
-orig_u32 = ec.user32
-fake_u32 = _FakeUser32()
-ec.user32 = fake_u32
-try:
-    ok = ec.monitor_off()
-    c = fake_u32.calls[0] if fake_u32.calls else ()
-    check("monitor_off broadcasts SC_MONITORPOWER off",
-          ok and len(c) == 7 and c[0] == 0xFFFF and c[1] == 0x0112 and c[2] == 0xF170 and c[3] == 2, str(c))
-finally:
-    ec.user32 = orig_u32
-
 # ------------------------------------------------------------------ engine ---
 class FakeCfg(dict):
     def __init__(self):
@@ -318,41 +297,6 @@ try:
           and "temps" not in calls, str(calls))
 finally:
     ec._run, ec._fan_count = orig_run2, orig_cnt2
-
-# ------------------------------------------- lock screen -> display off ---
-import ctypes as _ct  # noqa: E402
-from croskeys import engine as engmod  # noqa: E402
-
-blank_calls = []
-orig_ls, orig_mo = session.lock_state, ec.monitor_off
-try:
-    session.lock_state = lambda: True
-    ec.monitor_off = lambda: (blank_calls.append(1), True)[1]
-    eng._blank_req = 0.0
-    eng._schedule_blank()
-    eng._schedule_blank()                     # debounced within 1.5 s
-    time.sleep(0.5)
-    check("lock blanks display exactly once", blank_calls == [1], str(blank_calls))
-finally:
-    session.lock_state, ec.monitor_off = orig_ls, orig_mo
-
-# Win+L typed by the user also blanks (hook sees it before Windows locks)
-sched_calls = []
-orig_sched = eng._schedule_blank
-eng._schedule_blank = lambda: sched_calls.append(1)
-try:
-    eng._mods_down = {0x5B}
-    kb = engmod.KBDLLHOOKSTRUCT()
-    kb.vkCode, kb.scanCode, kb.dwExtraInfo = 0x4C, 0x26, 0
-    eng._on_key(0, engmod.WM_KEYDOWN, _ct.addressof(kb))
-    check("Win+L schedules display off", sched_calls == [1], str(sched_calls))
-    sched_calls.clear()
-    kb.vkCode = 0x41
-    eng._on_key(0, engmod.WM_KEYDOWN, _ct.addressof(kb))
-    check("other keys do not blank", sched_calls == [], str(sched_calls))
-finally:
-    eng._schedule_blank = orig_sched
-    eng._mods_down.clear()
 
 eng.runner.stop()
 eng.fast.stop()
