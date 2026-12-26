@@ -6,9 +6,15 @@ dist/
 *.exe
 *.tmp
 *.new
+*.sys
+*.out
 probe/shots*/
 probe/*.log
 .venv/
 venv/
 .idea/
 .vscode/
+
+# bundled CoolStar crosec tools + signed drivers (third-party, see vendor/crosec/README.md)
+!vendor/crosec/*.exe
+!vendor/crosec/drivers/*.sys

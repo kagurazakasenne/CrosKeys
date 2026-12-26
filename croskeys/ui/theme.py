@@ -5,8 +5,7 @@ Colours are module-level globals so widgets can keep using ``theme.TEXT`` etc.
 ``apply("dark")`` swaps every colour and rebuilds ``APP_QSS``; the UI is then
 re-created (see MainWindow.reload_ui) so custom-painted widgets pick them up.
 """
-from PySide6.QtGui import QColor, QFont, QFontDatabase
-from PySide6.QtWidgets import QGraphicsDropShadowEffect
+from PySide6.QtGui import QFont, QFontDatabase
 
 LIGHT = {
     "BG": "#F5F5F7",
@@ -56,7 +55,6 @@ LIGHT = {
     "NAV_HOVER_RGB": (0, 0, 0),
     "NAV_HOVER_A": 10,
     "NAV_TEXT": "#3A3A3C",
-    "SHADOW_ALPHA": 22,
     "SCROLL_HANDLE": "rgba(60, 60, 67, 0.28)",
     "SCROLL_HANDLE_HOVER": "rgba(60, 60, 67, 0.45)",
     "MENU_BG": "#FFFFFF",
@@ -119,7 +117,6 @@ DARK = {
     "NAV_HOVER_RGB": (255, 255, 255),
     "NAV_HOVER_A": 14,
     "NAV_TEXT": "#D1D1D6",
-    "SHADOW_ALPHA": 120,
     "SCROLL_HANDLE": "rgba(255, 255, 255, 0.24)",
     "SCROLL_HANDLE_HOVER": "rgba(255, 255, 255, 0.42)",
     "MENU_BG": "#2C2C2E",
@@ -157,24 +154,25 @@ def families():
     return _FAMILIES
 
 
+_FONT_CACHE = {}
+
+
 def font(size=13, weight=QFont.Weight.Normal, spacing=0.0):
-    f = QFont()
-    f.setFamilies(families())
-    f.setPixelSize(int(size))
-    f.setWeight(weight)
-    if spacing:
-        f.setLetterSpacing(QFont.SpacingType.PercentageSpacing, 100 + spacing)
-    f.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+    """Cached QFont: custom-painted widgets call this from paintEvent, so a
+    cache hit avoids rebuilding the font (and re-resolving the families) on
+    every frame.  QFont is implicitly shared, callers must not mutate it."""
+    key = (size, weight, spacing)
+    f = _FONT_CACHE.get(key)
+    if f is None:
+        f = QFont()
+        f.setFamilies(families())
+        f.setPixelSize(int(size))
+        f.setWeight(weight)
+        if spacing:
+            f.setLetterSpacing(QFont.SpacingType.PercentageSpacing, 100 + spacing)
+        f.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+        _FONT_CACHE[key] = f
     return f
-
-
-def shadow(widget, blur=26, y=6, alpha=None):
-    eff = QGraphicsDropShadowEffect(widget)
-    eff.setBlurRadius(blur)
-    eff.setOffset(0, y)
-    eff.setColor(QColor(0, 0, 0, SHADOW_ALPHA if alpha is None else alpha))
-    widget.setGraphicsEffect(eff)
-    return eff
 
 
 def _build_qss():

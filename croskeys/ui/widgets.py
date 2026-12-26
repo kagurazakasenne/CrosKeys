@@ -28,13 +28,19 @@ def icon_label(name, color=None, size=18, stroke=1.8):
 
 
 class Card(QFrame):
+    """Rounded surface with a hairline border.
+
+    Deliberately flat: a QGraphicsDropShadowEffect costs a software blur on
+    every repaint (60-85 ms per frame at 2x DPI, i.e. ~15 fps while scrolling),
+    while the border keeps the same grouped-list look for free.
+    """
+
     def __init__(self, parent=None, padding=(22, 20, 22, 20), spacing=14, radius=18):
         super().__init__(parent)
         self.setObjectName("card")
         self.setStyleSheet(
             "QFrame#card { background: %s; border-radius: %dpx; border: 1px solid %s; }"
             % (theme.CARD, radius, theme.CARD_BORDER))
-        theme.shadow(self, blur=26, y=6)
         self.body = QVBoxLayout(self)
         self.body.setContentsMargins(*padding)
         self.body.setSpacing(spacing)

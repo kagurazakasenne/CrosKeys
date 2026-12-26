@@ -9,14 +9,36 @@ Rules learned the hard way:
     windows, so failures now open a circuit breaker with exponential back-off
     and polling simply pauses until the EC answers again;
   * the EC device is exclusive, so user-triggered writes retry once.
+
+The crosec userland tools (ectool.exe, crosecservice.exe) and the crosec driver
+packages are shipped inside CrosKeys (see vendor/crosec), so a fresh Windows
+install needs no separate CoolStar crosec installation: ectool is looked up in
+$CROSKEYS_CROSEC_DIR, then C:\\Program Files\\crosec, then the bundled copy,
+which is unpacked once to %LOCALAPPDATA%\\CrosKeys\\crosec.
 """
+import ctypes
+import ctypes.wintypes as wt
+import hashlib
 import os
 import re
+import shutil
 import subprocess
+import sys
 import threading
 import time
 
-ECTOOL = r"C:\Program Files\crosec\ectool.exe"
+user32 = ctypes.WinDLL("user32", use_last_error=True)
+user32.SendMessageTimeoutW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM,
+                                       wt.UINT, wt.UINT, ctypes.POINTER(ctypes.c_size_t)]
+user32.SendMessageTimeoutW.restype = ctypes.c_ssize_t
+HWND_BROADCAST = 0xFFFF
+WM_SYSCOMMAND = 0x0112
+SC_MONITORPOWER = 0xF170
+MONITOR_OFF = 2
+SMTO_ABORTIFHUNG = 0x0002
+
+SYSTEM_DIR = r"C:\Program Files\crosec"
+ECTOOL = os.path.join(SYSTEM_DIR, "ectool.exe")
 CREATE_NO_WINDOW = 0x08000000
 DETACHED_PROCESS = 0x00000008
 EC_BLOCKED = -1000            # sentinel rc while the breaker is open
@@ -25,6 +47,7 @@ _log_fn = None
 _lock = threading.Lock()
 _fail_streak = 0
 _backoff_until = 0.0
+_paths = {}                   # tool name -> resolved path (or None)
 
 
 def set_log(fn):
@@ -41,8 +64,89 @@ def _emit(msg):
             pass
 
 
+# ------------------------------------------------------------ bundled tools ---
+def _bundle_dir():
+    """Folder holding the crosec files shipped with CrosKeys."""
+    if getattr(sys, "frozen", False):
+        base = getattr(sys, "_MEIPASS", None) or os.path.dirname(sys.executable)
+        return os.path.join(base, "crosec")
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(root, "vendor", "crosec")
+
+
+def _cache_dir():
+    base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
+    return os.path.join(base, "CrosKeys", "crosec")
+
+
+def _sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _unpack_bundled(name):
+    """Stable on-disk path for a bundled tool, or None when it is not shipped.
+
+    A PyInstaller onefile build unpacks its payload into a throw-away temp
+    folder on every start; the tool is therefore copied once to
+    %LOCALAPPDATA%\\CrosKeys\\crosec (refreshed only when the content changed)
+    so ectool can be spawned from a permanent path and crosecservice keeps
+    running after CrosKeys exits.
+    """
+    src = os.path.join(_bundle_dir(), name)
+    if not os.path.isfile(src):
+        return None
+    if not getattr(sys, "frozen", False):
+        return src
+    dst = os.path.join(_cache_dir(), name)
+    try:
+        if (os.path.isfile(dst) and os.path.getsize(dst) == os.path.getsize(src)
+                and _sha256(dst) == _sha256(src)):
+            return dst
+        os.makedirs(_cache_dir(), exist_ok=True)
+        tmp = dst + ".tmp"
+        shutil.copyfile(src, tmp)
+        os.replace(tmp, dst)
+        return dst
+    except OSError as e:
+        _emit("ec: cannot unpack bundled %s: %s" % (name, e))
+        return dst if os.path.isfile(dst) else None
+
+
+def _resolve(name):
+    """Resolve a crosec tool: env override > system install > bundled copy."""
+    p = _paths.get(name)
+    if p and os.path.isfile(p):
+        return p
+    cands = []
+    override = os.environ.get("CROSKEYS_CROSEC_DIR")
+    if override:
+        cands.append(os.path.join(override, name))
+    cands.append(os.path.join(SYSTEM_DIR, name))
+    p = None
+    for c in cands:
+        if os.path.isfile(c):
+            p = c
+            break
+    if p is None:
+        p = _unpack_bundled(name)
+    _paths[name] = p
+    return p
+
+
+def ectool_path():
+    return _resolve("ectool.exe")
+
+
+def crosec_service_path():
+    return _resolve("crosecservice.exe")
+
+
 def available():
-    return os.path.isfile(ECTOOL)
+    return ectool_path() is not None
 
 
 # ------------------------------------------------------------ circuit breaker ---
@@ -81,9 +185,12 @@ def _run(*args, timeout=4, attempts=1, force=False):
     if not force and time.monotonic() < _backoff_until:
         return (EC_BLOCKED, "")
     last = (1, "")
+    exe = ectool_path()
+    if exe is None:
+        return (1, "ectool.exe not found")
     for i in range(max(1, attempts)):
         try:
-            r = subprocess.run([ECTOOL, *args], capture_output=True, text=True,
+            r = subprocess.run([exe, *args], capture_output=True, text=True,
                                encoding="utf-8", errors="replace",
                                stdin=subprocess.DEVNULL, timeout=timeout,
                                creationflags=CREATE_NO_WINDOW)
@@ -131,15 +238,73 @@ def crosec_stop():
 def crosec_start():
     if crosec_running():
         return True
+    exe = crosec_service_path()
+    if not exe:
+        return False
     try:
-        if not os.path.isfile(CROSEC_SERVICE):
-            return False
-        subprocess.Popen([CROSEC_SERVICE], cwd=os.path.dirname(CROSEC_SERVICE),
+        subprocess.Popen([exe], cwd=os.path.dirname(exe),
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          stdin=subprocess.DEVNULL,
                          creationflags=CREATE_NO_WINDOW | DETACHED_PROCESS)
         return True
     except Exception:  # noqa: BLE001
+        return False
+
+
+# ------------------------------------------------- crosec kernel driver ---
+# ectool only reaches the EC once CoolStar's crosecbus driver owns
+# ACPI\GOOG0004.  A fresh Windows install has no such driver, so the signed
+# driver packages travel inside CrosKeys and are installed on demand (the app
+# already runs elevated).  When crosec is installed normally this is a single
+# os.path.isfile() check.
+_DRIVERS_DIR = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+                            "System32", "drivers")
+EC_DRIVER = os.path.join(_DRIVERS_DIR, "crosecbus.sys")
+_EC_DEVICE_KEY = r"SYSTEM\CurrentControlSet\Enum\ACPI\GOOG0004"
+
+
+def driver_installed():
+    return os.path.isfile(EC_DRIVER)
+
+
+def ec_device_present():
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _EC_DEVICE_KEY):
+            return True
+    except OSError:
+        return False
+
+
+def _bundled_drivers():
+    d = os.path.join(_bundle_dir(), "drivers")
+    try:
+        if any(f.lower().endswith(".inf") for f in os.listdir(d)):
+            return d
+    except OSError:
+        pass
+    return None
+
+
+def install_driver():
+    """Install the bundled crosec driver packages (needs admin) -> True on success."""
+    if driver_installed():
+        return True
+    d = _bundled_drivers()
+    if not d:
+        _emit("ec: crosec driver packages are not bundled")
+        return False
+    try:
+        r = subprocess.run(["pnputil", "/add-driver", os.path.join(d, "*.inf"), "/install"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           stdin=subprocess.DEVNULL, timeout=120,
+                           creationflags=CREATE_NO_WINDOW)
+        ok = driver_installed()
+        out = ((r.stdout or "") + (r.stderr or "")).strip().replace("\r", " ").replace("\n", " | ")
+        _emit("ec: crosec driver install rc=%s installed=%s out=%s" % (r.returncode, ok, out[:300]))
+        return ok
+    except Exception as e:  # noqa: BLE001
+        _emit("ec: crosec driver install failed: %r" % (e,))
         return False
 
 
@@ -159,6 +324,23 @@ def lock_workstation():
                          stderr=subprocess.DEVNULL, close_fds=True,
                          creationflags=CREATE_NO_WINDOW)
         return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def monitor_off():
+    """Switch the display off right now, like pressing the monitor's power key.
+
+    Windows keeps the lock screen lit until the display timeout; this standard
+    SC_MONITORPOWER broadcast blanks it immediately on every Windows install
+    (no settings or extra tools needed).  Any key or touch wakes it again.
+    """
+    try:
+        res = ctypes.c_size_t(0)
+        r = user32.SendMessageTimeoutW(HWND_BROADCAST, WM_SYSCOMMAND, SC_MONITORPOWER,
+                                       MONITOR_OFF, SMTO_ABORTIFHUNG, 1000,
+                                       ctypes.byref(res))
+        return bool(r)
     except Exception:  # noqa: BLE001
         return False
 

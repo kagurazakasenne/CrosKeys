@@ -59,6 +59,7 @@ class MainWindow(QMainWindow):
 
     # ---------------------------------------------------------------- build ---
     def _build(self):
+        self._ec_shown = None          # last rendered sidebar EC state
         root = QWidget()
         root.setObjectName("root")
         self.setCentralWidget(root)
@@ -213,6 +214,9 @@ class MainWindow(QMainWindow):
     # ---------------------------------------------------------------- state ---
     def _sync_ec_status(self):
         ok = bool(self.engine.available.get("ec")) and bool(self.engine.ec_ok)
+        if ok == self._ec_shown:
+            return                      # called on every poll tick; skip the restyle
+        self._ec_shown = ok
         self.ec_dot.setStyleSheet("background: %s; border-radius: 4px;" % (theme.GREEN if ok else theme.RED))
         self.ec_lab.setText(i18n.t("sidebar.ec_ok") if ok else i18n.t("sidebar.ec_bad"))
 

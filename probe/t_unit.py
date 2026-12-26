@@ -12,7 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from croskeys import config as cfgmod
-from croskeys import ec, i18n, keys
+from croskeys import ec, i18n, keys, session
 from croskeys.engine import Engine, Runner, action_label
 from croskeys.ui.pages import assign_chord
 
@@ -133,6 +133,106 @@ try:
 finally:
     ec._run, ec._fan_count = orig_run, orig_cnt
 
+# ----------------------------------------------------------- bundled tools ---
+vend = os.path.join(ROOT, "vendor", "crosec")
+vdrv = os.path.join(vend, "drivers")
+check("vendor ectool shipped", os.path.isfile(os.path.join(vend, "ectool.exe")))
+check("vendor crosecservice shipped", os.path.isfile(os.path.join(vend, "crosecservice.exe")))
+check("vendor drivers shipped", ec._bundled_drivers() == vdrv
+      and len([f for f in os.listdir(vdrv) if f.endswith(".inf")]) == 7)
+saved_paths = dict(ec._paths)
+saved_env = os.environ.get("CROSKEYS_CROSEC_DIR")
+tmp3 = tempfile.mkdtemp(prefix="ck_ec_")
+try:
+    # 1) explicit env override wins
+    os.environ["CROSKEYS_CROSEC_DIR"] = vend
+    ec._paths.clear()
+    check("ectool: env override", ec.ectool_path() == os.path.join(vend, "ectool.exe"), str(ec.ectool_path()))
+    check("crosecservice: env override",
+          ec.crosec_service_path() == os.path.join(vend, "crosecservice.exe"))
+    # 2) no system install -> bundled copy
+    os.environ.pop("CROSKEYS_CROSEC_DIR", None)
+    orig_sys = ec.SYSTEM_DIR
+    ec.SYSTEM_DIR = os.path.join(tmp3, "nope")
+    ec._paths.clear()
+    p = ec.ectool_path()
+    check("ectool: falls back to bundled", p == os.path.join(vend, "ectool.exe"), str(p))
+    # 3) frozen onefile: unpacked once into %LOCALAPPDATA%\CrosKeys\crosec
+    meipass = os.path.join(tmp3, "mei")
+    os.makedirs(os.path.join(meipass, "crosec"))
+    shutil.copyfile(os.path.join(vend, "ectool.exe"), os.path.join(meipass, "crosec", "ectool.exe"))
+    old_frozen = getattr(sys, "frozen", None)
+    old_meipass = getattr(sys, "_MEIPASS", None)
+    old_local = os.environ.get("LOCALAPPDATA")
+    ec._paths.clear()
+    try:
+        sys.frozen = True
+        sys._MEIPASS = meipass
+        os.environ["LOCALAPPDATA"] = os.path.join(tmp3, "local")
+        p = ec.ectool_path()
+        want = os.path.join(tmp3, "local", "CrosKeys", "crosec", "ectool.exe")
+        check("ectool: frozen unpacks to cache", p == want and os.path.isfile(p), str(p))
+        check("ectool: unpacked copy identical",
+              ec._sha256(p) == ec._sha256(os.path.join(vend, "ectool.exe")))
+        mtime = os.path.getmtime(p)
+        ec._paths.clear()
+        ec.ectool_path()
+        check("ectool: cached copy reused", os.path.getmtime(p) == mtime)
+        with open(os.path.join(meipass, "crosec", "ectool.exe"), "ab") as f:
+            f.write(b"x")
+        ec._paths.clear()
+        p2 = ec.ectool_path()
+        check("ectool: changed bundle refreshed",
+              os.path.getsize(p2) == os.path.getsize(os.path.join(meipass, "crosec", "ectool.exe")))
+    finally:
+        if old_frozen is None:
+            del sys.frozen
+        else:
+            sys.frozen = old_frozen
+        if old_meipass is None:
+            del sys._MEIPASS
+        else:
+            sys._MEIPASS = old_meipass
+        if old_local is None:
+            os.environ.pop("LOCALAPPDATA", None)
+        else:
+            os.environ["LOCALAPPDATA"] = old_local
+    ec.SYSTEM_DIR = orig_sys
+    # 4) driver helpers
+    check("driver_installed matches crosecbus.sys", ec.driver_installed() == os.path.isfile(ec.EC_DRIVER))
+    check("ec ACPI device present on redrix", ec.ec_device_present())
+    if ec.driver_installed():
+        check("install_driver no-op when installed", ec.install_driver() is True)
+finally:
+    ec._paths.clear()
+    ec._paths.update(saved_paths)
+    if saved_env is None:
+        os.environ.pop("CROSKEYS_CROSEC_DIR", None)
+    else:
+        os.environ["CROSKEYS_CROSEC_DIR"] = saved_env
+    shutil.rmtree(tmp3, ignore_errors=True)
+
+# ------------------------------------------------------------ monitor off ---
+class _FakeUser32:
+    def __init__(self):
+        self.calls = []
+
+    def SendMessageTimeoutW(self, *a):
+        self.calls.append(a)
+        return 1
+
+
+orig_u32 = ec.user32
+fake_u32 = _FakeUser32()
+ec.user32 = fake_u32
+try:
+    ok = ec.monitor_off()
+    c = fake_u32.calls[0] if fake_u32.calls else ()
+    check("monitor_off broadcasts SC_MONITORPOWER off",
+          ok and len(c) == 7 and c[0] == 0xFFFF and c[1] == 0x0112 and c[2] == 0xF170 and c[3] == 2, str(c))
+finally:
+    ec.user32 = orig_u32
+
 # ------------------------------------------------------------------ engine ---
 class FakeCfg(dict):
     def __init__(self):
@@ -218,6 +318,41 @@ try:
           and "temps" not in calls, str(calls))
 finally:
     ec._run, ec._fan_count = orig_run2, orig_cnt2
+
+# ------------------------------------------- lock screen -> display off ---
+import ctypes as _ct  # noqa: E402
+from croskeys import engine as engmod  # noqa: E402
+
+blank_calls = []
+orig_ls, orig_mo = session.lock_state, ec.monitor_off
+try:
+    session.lock_state = lambda: True
+    ec.monitor_off = lambda: (blank_calls.append(1), True)[1]
+    eng._blank_req = 0.0
+    eng._schedule_blank()
+    eng._schedule_blank()                     # debounced within 1.5 s
+    time.sleep(0.5)
+    check("lock blanks display exactly once", blank_calls == [1], str(blank_calls))
+finally:
+    session.lock_state, ec.monitor_off = orig_ls, orig_mo
+
+# Win+L typed by the user also blanks (hook sees it before Windows locks)
+sched_calls = []
+orig_sched = eng._schedule_blank
+eng._schedule_blank = lambda: sched_calls.append(1)
+try:
+    eng._mods_down = {0x5B}
+    kb = engmod.KBDLLHOOKSTRUCT()
+    kb.vkCode, kb.scanCode, kb.dwExtraInfo = 0x4C, 0x26, 0
+    eng._on_key(0, engmod.WM_KEYDOWN, _ct.addressof(kb))
+    check("Win+L schedules display off", sched_calls == [1], str(sched_calls))
+    sched_calls.clear()
+    kb.vkCode = 0x41
+    eng._on_key(0, engmod.WM_KEYDOWN, _ct.addressof(kb))
+    check("other keys do not blank", sched_calls == [], str(sched_calls))
+finally:
+    eng._schedule_blank = orig_sched
+    eng._mods_down.clear()
 
 eng.runner.stop()
 eng.fast.stop()

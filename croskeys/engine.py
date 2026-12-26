@@ -243,6 +243,7 @@ class Engine(QObject):
         self._locked = False
         self._last_reinstall = 0.0
         self._last_br_sync = 0.0
+        self._blank_req = 0.0
         self._br_gen = 0
         self._poll_tick = 0
         self.ec_ok = bool(self.available["ec"])
@@ -324,6 +325,7 @@ class Engine(QObject):
     def start(self):
         from PySide6.QtCore import QTimer
         ec.set_log(self.log)
+        self.log("ec: tool=%s" % (ec.ectool_path() or "missing"))
         self._hook_thread = threading.Thread(target=self._hook_loop, daemon=True)
         self._hook_thread.start()
         if self.cfg.get("backlight", {}).get("takeover", True):
@@ -375,10 +377,24 @@ class Engine(QObject):
             pass
 
     def _startup_apply(self):
+        self._ensure_ec_driver()
         self.refresh_all()
         # re-apply the remembered battery-charging preference (persists across
         # shutdown / reboot through config.json)
         self.apply_saved_power()
+
+    def _ensure_ec_driver(self):
+        """Clean Windows install: install the crosec driver shipped in CrosKeys.
+
+        No-op (one stat call) when CoolStar's crosec package is already there.
+        """
+        if not self.available["ec"] or ec.driver_installed() or not ec.ec_device_present():
+            return
+        self.log("ec: crosecbus driver missing, installing bundled driver")
+        if ec.install_driver():
+            ec.reset_breaker()
+            time.sleep(1.5)          # let PnP start the freshly bound device
+            self.log("ec: crosecbus driver ready")
 
     def _poll_fans(self):
         if not self.available["ec"] or self._locked or ec.poll_blocked():
@@ -544,6 +560,10 @@ class Engine(QObject):
 
         # ---- normal dispatch ---------------------------------------------
         if down:
+            # the user pressed Win+L: Windows locks the session, and the
+            # display is blanked as soon as the lock screen is up
+            if vk == 0x4C and "win" in self._active_mods():
+                self._schedule_blank()
             b = self._swallowed.get(key)
             if b is not None:  # auto-repeat of a swallowed key
                 if self._binding_repeatable(b):
@@ -689,6 +709,7 @@ class Engine(QObject):
             self.log("lock_screen helper=%s" % ok)
             if not ok:
                 threading.Thread(target=user32.LockWorkStation, daemon=True).start()
+            self._schedule_blank()
         elif action_id == "capslock_toggle":
             self.toggle_capslock()
         elif action_id == "touchpad_toggle":
@@ -703,6 +724,32 @@ class Engine(QObject):
             self.sig_state.emit("mic")
 
     # ------------------------------------------------------- capslock / touchpad / charge ---
+    def _schedule_blank(self):
+        """Blank the display once after a lock request (debounced)."""
+        now = time.monotonic()
+        if now - self._blank_req < 1.5:
+            return
+        self._blank_req = now
+        threading.Thread(target=self._blank_after_lock, daemon=True).start()
+
+    def _blank_after_lock(self):
+        """Turn the display off right after the lock screen appears.
+
+        Windows normally keeps the lock screen lit until the display timeout;
+        SC_MONITORPOWER blanks it immediately (works on any Windows install).
+        Waiting for the session to report 'locked' keeps an unlocked desktop
+        from being blanked if locking failed.
+        """
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < 2.0:
+            st = session.lock_state()
+            if st is True or (st is None and time.monotonic() - t0 >= 0.7):
+                break
+            time.sleep(0.05)
+        time.sleep(0.2)               # let the lock screen finish its fade-in
+        ok = ec.monitor_off()
+        self.log("display off=%s" % ok)
+
     def toggle_capslock(self):
         """Synthesise a clean CapsLock tap; the OS toggles the lock state."""
         tap_key(0x14, 0x3A, lift_vks=sorted(self._mods_down))

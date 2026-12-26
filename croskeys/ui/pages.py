@@ -3,8 +3,8 @@
 from PySide6.QtCore import QPoint, QSize, Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu,
-                               QPushButton, QScrollArea, QScroller, QSizePolicy,
-                               QVBoxLayout, QWidget)
+                               QPushButton, QScrollArea, QScroller, QScrollerProperties,
+                               QSizePolicy, QVBoxLayout, QWidget)
 
 from .. import autostart, ec, i18n
 from ..engine import action_choices, action_label
@@ -14,7 +14,7 @@ from . import icons, theme
 from .widgets import (Card, KeyCap, Segmented, Separator, Slider, ToggleSwitch,
                       hbox, label, make_button)
 
-APP_VERSION = "1.4"
+APP_VERSION = "1.5"
 
 FAN_MODES = ["auto", "quiet", "balanced", "performance", "manual"]
 
@@ -40,6 +40,12 @@ def fan_mode_labels():
 
 def fan_mode_caption(mode):
     return t("fan.cap." + mode)
+
+
+def _set_text(lab, text):
+    """QLabel.setText() repaints even for identical text; skip the no-op."""
+    if lab.text() != text:
+        lab.setText(text)
 
 
 def find_binding(cfg, bid):
@@ -133,7 +139,14 @@ class Page(QWidget):
         self.lay.setSpacing(18)
         self.scroll.setWidget(self.inner)
         # kinetic finger scrolling (touchscreen) with the same inertia as a phone
-        QScroller.grabGesture(self.scroll.viewport(), QScroller.ScrollerGestureType.TouchGesture)
+        vp = self.scroll.viewport()
+        QScroller.grabGesture(vp, QScroller.ScrollerGestureType.TouchGesture)
+        # pin the inertia timer to 60 fps (the platform default can be lower)
+        scroller = QScroller.scroller(vp)
+        props = scroller.scrollerProperties()
+        props.setScrollMetric(QScrollerProperties.ScrollMetric.FrameRate,
+                              QScrollerProperties.FrameRates.Fps60)
+        scroller.setScrollerProperties(props)
         outer.addWidget(self.scroll)
         self.lay.addStretch(0)
 
@@ -584,12 +597,12 @@ class ControlPage(Page):
             pct = round(self.engine.kb_duty * 100.0 / 65535)
             self._syncing = True
             self.kb_slider.setValue(pct)
-            self.kb_pct.setText("%d%%" % pct)
+            _set_text(self.kb_pct, "%d%%" % pct)
             self.kb_toggle.setChecked(pct > 0)
             self._syncing = False
             levels = " / ".join("%d%%" % x for x in self.engine.levels())
-            self.kb_hint.setText(t("control.kb_hint_off") if pct == 0
-                                 else t("control.kb_hint_on", levels=levels, pct=pct))
+            _set_text(self.kb_hint, t("control.kb_hint_off") if pct == 0
+                      else t("control.kb_hint_on", levels=levels, pct=pct))
         elif key == "fan":
             mode = self.engine.fan_mode if self.engine.fan_mode in FAN_MODES else "auto"
             self._syncing = True
@@ -604,28 +617,30 @@ class ControlPage(Page):
             rpms = self.engine.fan_rpms or []
             duties = self.engine.fan_duties or []
             for i in range(2):
-                self.fan_rpm_labels[i].setText(str(rpms[i]) if i < len(rpms) else "—")
+                _set_text(self.fan_rpm_labels[i], str(rpms[i]) if i < len(rpms) else "—")
                 if i < len(duties) and duties[i] is not None:
-                    self.fan_duty_labels[i].setText(t("control.fan_duty", pct=round(duties[i] * 100.0 / 65535)))
+                    _set_text(self.fan_duty_labels[i],
+                              t("control.fan_duty", pct=round(duties[i] * 100.0 / 65535)))
                 else:
-                    self.fan_duty_labels[i].setText(t("control.fan_duty_na"))
+                    _set_text(self.fan_duty_labels[i], t("control.fan_duty_na"))
             temps = self.engine.temps or []
             if temps:
-                self.fan_temp.setText(t("control.fan_temp", temps="   ".join("%s %d°C" % (n, x) for n, x in temps)))
+                _set_text(self.fan_temp,
+                          t("control.fan_temp", temps="   ".join("%s %d°C" % (n, x) for n, x in temps)))
             else:
-                self.fan_temp.setText(t("control.fan_temp_na"))
+                _set_text(self.fan_temp, t("control.fan_temp_na"))
         elif key == "brightness":
             v = int(self.engine.brightness)
             self._syncing = True
             self.br_slider.setValue(v)
             self._syncing = False
-            self.br_pct.setText("%d%%" % v)
+            _set_text(self.br_pct, "%d%%" % v)
         elif key == "volume":
             v = int(self.engine.volume)
             self._syncing = True
             self.vol_slider.setValue(v)
             self._syncing = False
-            self.vol_pct.setText(t("control.vol_muted") if self.engine.muted else "%d%%" % v)
+            _set_text(self.vol_pct, t("control.vol_muted") if self.engine.muted else "%d%%" % v)
             name = "speaker_mute" if self.engine.muted else "speaker"
             self.mute_btn.setIcon(icons.pixmap(name, theme.RED if self.engine.muted else theme.TEXT, 20, 1.9))
             self.mute_btn.setIconSize(QSize(20, 20))
@@ -938,9 +953,9 @@ class DevicePage(Page):
             else:
                 st = t("dev.ch_charging") if b.get("charging") else t("dev.ch_allowed")
                 cap = "chargecontrol = NORMAL"
-            self.charge_state.setText(st)
-            self.charge_cap.setText(cap)
-            self.batt_pct.setText("%d%%" % b["percent"] if b.get("percent") is not None else "—")
+            _set_text(self.charge_state, st)
+            _set_text(self.charge_cap, cap)
+            _set_text(self.batt_pct, "%d%%" % b["percent"] if b.get("percent") is not None else "—")
         elif key == "bindings":
             for r in self.hk_rows:
                 r.refresh()

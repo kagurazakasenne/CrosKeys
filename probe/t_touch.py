@@ -10,7 +10,8 @@ sys.path.insert(0, ROOT)
 from PySide6.QtCore import QEventLoop, QPoint, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import QInputDevice  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QMenu, QScroller  # noqa: E402
+from PySide6.QtWidgets import (QApplication, QMenu, QScroller,  # noqa: E402
+                               QScrollerProperties)
 
 from croskeys import i18n  # noqa: E402
 from croskeys.config import defaults  # noqa: E402
@@ -58,9 +59,17 @@ def main():
     # ---- 1. every page has kinetic touch scrolling ------------------------
     for key, page in win.pages.items():
         vp = page.scroll.viewport()
+        rate = QScroller.scroller(vp).scrollerProperties().scrollMetric(
+            QScrollerProperties.ScrollMetric.FrameRate)
         ok = (vp.testAttribute(Qt.WidgetAttribute.WA_AcceptTouchEvents)
-              and QScroller.hasScroller(vp) and bool(QScroller.grabbedGesture(vp)))
+              and QScroller.hasScroller(vp) and bool(QScroller.grabbedGesture(vp))
+              and rate == QScrollerProperties.FrameRates.Fps60)
         check("scroll gesture armed: %s" % key, ok)
+
+    # ---- 1b. paint helpers are cached (scroll hot path) -------------------
+    from PySide6.QtGui import QFont as _QFont
+    check("theme.font cached", theme.font(13.5, _QFont.Weight.DemiBold)
+          is theme.font(13.5, _QFont.Weight.DemiBold))
 
     # ---- 2. finger swipe scrolls a real page (over a card / label) -------
     win.go("keyboard")

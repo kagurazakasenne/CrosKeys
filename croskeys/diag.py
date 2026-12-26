@@ -23,11 +23,12 @@ def run_diag():
             if k.startswith("_PYI") or k in ("PATH", "TEMP", "TMP", "PYTHONHOME", "PYTHONPATH"):
                 _log(f, "env %s=%s" % (k, os.environ[k][:300]))
         _log(f, "kb_get=%r" % (ec.kb_get(),))
+        _log(f, "ectool=%s" % ec.ectool_path())
 
         def try_run(name, **kw):
             t0 = time.time()
             try:
-                r = subprocess.run([ec.ECTOOL, "pwmgetduty", "kb"], capture_output=True,
+                r = subprocess.run([ec.ectool_path() or ec.ECTOOL, "pwmgetduty", "kb"], capture_output=True,
                                    text=True, timeout=5, **kw)
                 _log(f, "%-22s rc=%s out=%r err=%r (%.2fs)" % (name, r.returncode, r.stdout, r.stderr, time.time() - t0))
             except Exception as e:  # noqa: BLE001

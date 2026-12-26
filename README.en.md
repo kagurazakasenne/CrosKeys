@@ -23,7 +23,9 @@ After installing Windows on a Chromebook, the 15 top-row keys are reported as F1
 - **Fan**: Auto / Quiet / Balanced / Performance / Manual, live RPM, duty cycle and temperatures
 - **Volume / mic mute / media playback**
 - **CapsLock toggle, touchpad on/off, battery charging on/off** (remembered across reboots)
-- **Touchscreen ready**: finger-drag pages with kinetic scrolling, sliders follow your finger without scrolling the page, buttons / switches / segmented controls are finger-sized, and the action menu is grouped into categories
+- **Lock = screen off**: locking with the lock key (or Win+L) switches the display off right away instead of waiting for the Windows timeout
+- **Touchscreen ready**: finger-drag pages with smooth 60 fps kinetic scrolling, sliders follow your finger without scrolling the page, buttons / switches / segmented controls are finger-sized, and the action menu is grouped into categories
+- **Works out of the box**: the Python runtime, PySide6 and all other dependencies, CoolStar `ectool` / `crosecservice` and the crosec driver packages are bundled inside the exe — a fresh Windows install needs no Python, no separate ectool and no VC++ runtime
 - **Light / dark theme, 中文 / English / Русский UI**, switched live
 - Starts with Windows (scheduled task, highest privileges, no UAC prompt); closing the window minimizes to the tray
 
@@ -39,9 +41,11 @@ After installing Windows on a Chromebook, the 15 top-row keys are reported as F1
 
 ## Install
 
-**Requirements**: a Redrix device running Windows 11 with the CoolStar driver package (`C:\Program Files\crosec\ectool.exe` must exist).
+**Requirements**: a Redrix device running Windows 11 (the basic CoolStar drivers for touchpad, audio etc. need to be in place).
 
-1. Open [Releases](../../releases) and download `CrosKeys-v1.4.zip` (or `CrosKeys.exe` directly).
+Everything CrosKeys needs is packed into the exe: the Python runtime, PySide6 and the other libraries, CoolStar `ectool.exe` / `crosecservice.exe` and the crosec driver packages (2.0.7). A fresh Windows install does **not** need Python, a separate ectool or the VC++ runtime; if the crosec driver is missing it is installed automatically on first launch. An existing `C:\Program Files\crosec\` installation is preferred; otherwise the bundled copies are unpacked to `%LOCALAPPDATA%\CrosKeys\crosec\`.
+
+1. Open [Releases](../../releases) and download `CrosKeys-v1.5.zip` (or `CrosKeys.exe` directly).
 2. Extract it, open an **administrator PowerShell** in that folder and run:
 
    ```powershell
@@ -70,7 +74,7 @@ After installing Windows on a Chromebook, the 15 top-row keys are reported as F1
 | Mute | System mute | F11 |
 | Volume − | Volume down | F12 |
 | Volume + | Volume up | — |
-| Lock | Lock the screen | — |
+| Lock | Lock the screen and turn the display off | — |
 
 Other defaults: `Ctrl+Backspace` = Delete, `Ctrl+Alt+C` = CapsLock toggle, `Ctrl+Alt+T` = touchpad toggle, `Ctrl+Alt+F` = function-key mode. Everything can be re-recorded on the Key Mapping page.
 
@@ -83,6 +87,7 @@ Other defaults: `Ctrl+Backspace` = Delete, `Ctrl+Alt+C` = CapsLock toggle, `Ctrl
 | Program | `%LOCALAPPDATA%\Programs\CrosKeys\CrosKeys.exe` |
 | Config | `%APPDATA%\CrosKeys\config.json` |
 | Log | `%APPDATA%\CrosKeys\app.log` |
+| Bundled tool cache | `%LOCALAPPDATA%\CrosKeys\crosec\` (ectool / crosecservice, used only when crosec is not installed system-wide) |
 
 ## Run / build from source
 
@@ -98,10 +103,11 @@ python -m PyInstaller --noconfirm CrosKeys.spec
 
 This project is **adapted to the Redrix only**; the hardware constants come from measurements on the real device:
 
-- EC: CoolStar `ectool.exe`; keyboard backlight uses PWM channel `kb`; 2 fans
+- EC: CoolStar `ectool.exe` 2.0.7 (bundled; an existing `C:\Program Files\crosec` installation takes precedence); keyboard backlight uses PWM channel `kb`; 2 fans; the bundled crosec driver packages are installed automatically when the driver is missing
+- Lock + display off: `LockWorkStation`, wait until the session reports locked, then broadcast the standard Win32 `WM_SYSCOMMAND / SC_MONITORPOWER` — works on any Windows install with no local setup
 - Top-row key codes: reported as F1–F12 in order; Volume+ = CapsLock (`0x14/0x3A`), Lock = Win+L
 - Touchpad: matched through SetupAPI by HID usage page `UP:000D_U:0005` (`HID\ELAN2703&COL02` on this unit)
-- Factory backlight daemon: `crosecservice.exe` (stopped on start, restarted on exit)
+- Factory backlight daemon: `crosecservice.exe` (stopped on start, restarted on exit; the bundled copy is used when crosec is not installed)
 - Screen brightness: WMI `root\wmi` `WmiMonitorBrightnessMethods`
 
 Porting to another Chromebook means editing the constants in `croskeys/ec.py`, `croskeys/keymap.py` and `croskeys/touchpad.py` and re-testing; other models are not supported by default.
@@ -112,12 +118,14 @@ Scripts in `probe/` were used during development:
 
 | Script | Purpose |
 |---|---|
-| `t_unit.py` | Pure logic checks (worker queue, config migration, key names, poll alternation, log rotation), no hardware access |
+| `t_unit.py` | Pure logic checks (worker queue, config migration, key names, poll alternation, log rotation, bundled ectool resolution / unpacking, lock + display-off call), no hardware access |
 | `t_brightstep.py` | Brightness steps 1 / 2 / 5% on the real panel |
 | `t_ui.py` | Theme / language switch, reset bindings |
 | `shot.py [dir] [light\|dark] [zh\|en\|ru]` | Renders the 5 pages to PNG |
 | `functest2.py` | Sends real key presses to the installed app (CapsLock / touchpad / backlight) |
-| `t_touch.py` | Touchscreen checks: simulated finger swipe / slider drag / taps, control sizes, grouped menu |
+| `t_touch.py` | Touchscreen checks: simulated finger swipe / slider drag / taps, control sizes, grouped menu, 60 fps scroller setting |
+| `bench_scroll.py` | Scroll performance benchmark: full-window repaint time per page (~10 ms / frame at 2x DPI) |
+| `bench_flick.py` | Inertia frame rate: scroll event rate after a flick (~60 Hz) |
 
 ## Known limitations
 
@@ -131,4 +139,4 @@ Detailed notes, pitfalls and measurements (Chinese): [docs/manual.zh-CN.md](docs
 
 ## License
 
-[MIT](LICENSE). Third-party: PySide6 (LGPLv3), pycaw, comtypes, pywin32.
+[MIT](LICENSE). Third-party: PySide6 (LGPLv3), pycaw, comtypes, pywin32. The bundled CoolStar crosec tools and drivers (`ectool.exe`, `crosecservice.exe`, crosec driver packages) come from [coolstar/driverinstallers](https://github.com/coolstar/driverinstallers) and are distributed under GPL-2.0 — see [vendor/crosec/README.md](vendor/crosec/README.md).

@@ -5,8 +5,8 @@
 > 其他 Chromebook 机型的 EC PWM 通道、顶排键码上报、触摸板 HID 设备、原厂背光守护服务都不相同，本程序不保证可用。
 > 该提示同样显示在程序界面的「**控制中心**」页顶部横幅与「**关于**」页中（中 / 英 / 俄三语），安装与启动不做任何机型校验或限制。
 >
-> 运行环境：上述 Redrix 设备安装 Windows 11 + CoolStar 驱动套件（`C:\Program Files\crosec\ectool.exe`）
-> 版本：**1.4**（2026-12-25）　作者：WorkBuddy AI
+> 运行环境：上述 Redrix 设备安装 Windows 11（CoolStar 触摸板 / 音频等基础驱动就绪）。**无需另装 Python 或 ectool**——Python 运行时、PySide6 等依赖、VC++ 运行库、CoolStar `ectool.exe` / `crosecservice.exe` 与 7 个签名 crosec 驱动包都已内置在 `CrosKeys.exe` 中，缺少 crosec 驱动时首次启动会自动安装
+> 版本：**1.5**（2026-12-26）　作者：WorkBuddy AI
 
 CrosKeys 是一个单文件常驻小工具（Apple 风格界面，PySide6 实现），用来解决 **Chromebook 标准键盘（15 键顶排）与 Windows 标准键盘之间的冲突**，并把手动控制能力补上：
 
@@ -21,6 +21,7 @@ CrosKeys 是一个单文件常驻小工具（Apple 风格界面，PySide6 实现
 - **v1.3 新增**：屏幕亮度分级可调——设置页「亮度步进」可选 1% / 2% / 5% / 10%（默认 5%，共 21 级；按住连发步长减半），解决亮度快捷键只有 10% 一档、分级太少的问题
 - **v1.3 修订**：全量代码审查——修复跨线程 COM 复用、配置迁移残留 `top_labels`、CapsLock 连续切换竞态、浏览器键名错位等缺陷；清理无用图标 / 函数 / 配置项；轮询交替采集、`fan_count` 缓存、日志文件轮转、`optimize=1` 等效率优化（详见第十五节）
 - **v1.4 新增**：触摸屏适配——页面支持手指惯性滑动（QScroller），滑块可直接用手指拖动且不触发翻页，全部按钮 / 开关 / 分段控件 / 菜单放大到适合手指点击的尺寸，动作下拉菜单按类别拆成 7 个子菜单（详见第十六节）
+- **v1.5 新增**：① 滚动流畅度——去掉每张卡片上的软件阴影（2x DPI 下每帧 60–85 ms 的卡顿元凶）并缓存字体，整窗重绘由约 15 fps 提升到约 95 fps，惯性滚动稳定 60 帧；② 开箱即用——内置 CoolStar crosec 2.0.7 的 `ectool.exe`、`crosecservice.exe` 与 7 个签名驱动包，系统没有 crosec 时自动解压到用户目录、缺少驱动时自动安装，全新 Windows 无需安装 Python、ectool 或其他环境；③ 锁屏即熄屏——锁屏动作与 Win+L 在会话进入锁屏后立刻用标准 Win32 `SC_MONITORPOWER` 关闭显示器（详见第十七节）
 - 所有动作都可在界面里**重新录制按键**
 
 ---
@@ -29,7 +30,7 @@ CrosKeys 是一个单文件常驻小工具（Apple 风格界面，PySide6 实现
 
 | 文件 | 说明 |
 |---|---|
-| `CrosKeys.exe` | 单文件程序（46,972,257 字节，约 45 MB，已内置 Python 3.13 + PySide6 运行库，目标机无需安装 Python；清单为 `requireAdministrator`，启动会弹一次 UAC） |
+| `CrosKeys.exe` | 单文件程序（47,265,578 字节，约 45 MB，已内置 Python 3.13 运行时、PySide6 等全部依赖、VC++ 运行库，以及 CoolStar crosec 2.0.7 的 `ectool.exe` / `crosecservice.exe` / 7 个签名驱动包；目标机无需安装 Python、ectool 或 VC++ 运行库；清单为 `requireAdministrator`，启动会弹一次 UAC） |
 | `install.ps1` | 安装脚本（需管理员）：复制到 `%LOCALAPPDATA%\Programs\CrosKeys`、建开始菜单快捷方式、注册登录计划任务（最高权限、免 UAC 自启）、清理旧自启项与旧背光守护、启动 |
 | `使用说明.md` | 本文件 |
 | `源代码\` | 完整 Python 源码（与工作区 `croskeys\` 同步）与 `probe\` 实测脚本 |
@@ -40,6 +41,7 @@ CrosKeys 是一个单文件常驻小工具（Apple 风格界面，PySide6 实现
 程序        %LOCALAPPDATA%\Programs\CrosKeys\CrosKeys.exe
 配置        %APPDATA%\CrosKeys\config.json
 运行日志    %APPDATA%\CrosKeys\app.log
+内置工具缓存 %LOCALAPPDATA%\CrosKeys\crosec\        （仅系统未安装 crosec 时使用）
 开机自启    计划任务 \CrosKeys
             触发器  登录时（延迟 3 秒），交互式令牌
             权限    最高权限（RunLevel Highest）
@@ -58,7 +60,7 @@ CrosKeys 是一个单文件常驻小工具（Apple 风格界面，PySide6 实现
 1. 右键 `install.ps1` →「使用 PowerShell 运行」（或在管理员 PowerShell 中 `powershell -ExecutionPolicy Bypass -File .\install.ps1`）。
 2. 或者直接双击 `CrosKeys.exe`（同意 UAC），在「关于」页打开「开机自动启动」——程序会自动把 exe 复制到 `%LOCALAPPDATA%\Programs\CrosKeys` 并注册计划任务。
 
-依赖：CoolStar 驱动套件与 `C:\Program Files\crosec\ectool.exe`（Chrome EC 工具），本机已具备。
+依赖：Windows 11（CoolStar 触摸板 / 音频等基础驱动就绪）。运行所需环境已全部内置在 exe 里，**不需要**另装 Python、PySide6、VC++ 运行库或 ectool；系统已有 `C:\Program Files\crosec\` 时优先使用系统版本，否则自动解压内置副本到 `%LOCALAPPDATA%\CrosKeys\crosec\`；`crosecbus.sys` 不存在而 `ACPI\GOOG0004` 设备存在时，首次启动会自动用内置驱动包安装（`pnputil /add-driver … /install`）。
 
 > 关于适用机型：程序只在界面里做提示（控制中心顶部横幅 + 关于页），**不做安装限制、不做机型校验、不拦截启动**；Redrix 的说明见文档开头的「适用设备」。
 
@@ -70,6 +72,7 @@ CrosKeys 是一个单文件常驻小工具（Apple 风格界面，PySide6 实现
 Unregister-ScheduledTask -TaskName 'CrosKeys' -Confirm:$false
 Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'CrosKeys' -ErrorAction SilentlyContinue
 Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Programs\CrosKeys"
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\CrosKeys" -ErrorAction SilentlyContinue
 Remove-Item "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\CrosKeys.lnk"
 Remove-Item -Recurse -Force "$env:APPDATA\CrosKeys"
 ```
@@ -81,7 +84,7 @@ Remove-Item -Recurse -Force "$env:APPDATA\CrosKeys"
 
 ## 三、界面（v1.2：5 个页面）
 
-左侧 228px 侧边栏 + 系统托盘（关闭窗口最小化到托盘，双击图标打开），侧边栏底部显示版本号 `v1.4`。
+左侧 228px 侧边栏 + 系统托盘（关闭窗口最小化到托盘，双击图标打开），侧边栏底部显示版本号 `v1.5`。
 
 | 页面 | 图标 | 功能 |
 |---|---|---|
@@ -89,7 +92,7 @@ Remove-Item -Recurse -Force "$env:APPDATA\CrosKeys"
 | **键盘映射** | 键盘 | 顶部说明卡（解释本页作用：把 Chromebook 顶排按键适配为 Windows 键位布局）；顶排 15 键逐行映射（`录制按键` 重新绑定物理键、右侧下拉选择动作、当前扫描码/输出提示）；**功能键模式快捷键行**（多媒体键 ⇄ F1–F12，与顶排功能键放在一起）；Delete 键（Ctrl+退格）录制；**大小写锁定**（开关 + 当前状态 + 快捷键录制，v1.2 从设备页移入）；「恢复默认」按钮 |
 | **设备控制** | 滑块 | ① **键盘背光**：开关、大号百分比、滑块、档位按钮、`接管背光（停用原厂自动背光）` 开关、背光循环快捷键录制　② **触摸板**：开关 + 当前状态 + 快捷键录制　③ **电池充电**：开关 + 电量百分比 + 当前充电状态 + 模式说明 |
 | **设置** | 齿轮 | ① 外观：主题（亮色 / 暗色）、语言（中文 / English / Русский），选择后界面立即重建　② 通用：开机自动启动、关闭到托盘、**亮度步进（1% / 2% / 5% / 10%）**、打开面板快捷键录制 |
-| **关于** | 信息 | 版本 1.4、**「仅适用于 Redrix 设备」提示横幅**、依赖状态检测（EC / 钩子 / WMI 亮度 / Core Audio）、配置路径、退出按钮 |
+| **关于** | 信息 | 版本 1.5、**「仅适用于 Redrix 设备」提示横幅**、依赖状态检测（EC / 钩子 / WMI 亮度 / Core Audio）、配置路径、退出按钮 |
 
 **v1.2 菜单调整说明**（相对 v1.1）：
 
@@ -122,7 +125,7 @@ Remove-Item -Recurse -Force "$env:APPDATA\CrosKeys"
 | 12 | 声音静音 | **F11** | 0x57 / 0x7A | 系统静音开关 | 发送 F11 |
 | 13 | 声音减小 | **F12** | 0x58 / 0x7B | 音量 − | 发送 F12 |
 | 14 | 声音增大 | **CapsLock**（0x14 / 0x3A） | 0x3A / 0x14 | 音量 + | 不变 |
-| 15 | 锁屏 | **Win + L** | 0x26 / 0x4C + Win | 锁定屏幕（外部 `rundll32` 调 `LockWorkStation`） | 不变 |
+| 15 | 锁屏 | **Win + L** | 0x26 / 0x4C + Win | 锁定屏幕并立即熄屏（外部 `rundll32` 调 `LockWorkStation`；v1.5 起锁屏生效后广播 `SC_MONITORPOWER` 关屏） | 不变 |
 
 > 关键发现：这块板子的 EC / CoolStar 驱动把顶排按 **ChromeOS 的 F1–F12 位置**上报（所以背光键就是 F8），音量+ 被映射成了 CapsLock 的扫描码，锁屏键直接发 Win+L。这就是"背光键不好用、音量+ 变成大写锁定、功能键和 Windows 不一样"的根源。
 
@@ -249,12 +252,13 @@ v1.2 起，`hk_volume_up/down/mute`、`hk_brightness_up/down`、`hk_play_pause`�
 
 ---
 
-## 十、锁屏与稳定性（v1.1 修复，v1.2 保持）
+## 十、锁屏与稳定性（v1.1 修复，v1.2 保持，v1.5 增加锁屏熄屏）
 
 早期版本在锁屏后出现"无限弹 cmd 窗口 / 快捷键失灵 / EC 读取全部失败"，处理如下：
 
 | 现象 | 根因 | 解决 |
 |---|---|---|
+| 锁屏后屏幕还会亮一段时间（v1.5 修复） | Windows 锁屏后要等显示超时才熄屏 | 锁屏动作与 Win+L 都会在会话确认进入锁定时广播 `WM_SYSCOMMAND / SC_MONITORPOWER(2)` 立刻关屏（见第十七节） |
 | 锁屏后无限 cmd 窗口 | 失败的 ectool 调用会额外启动 3 个带控制台的诊断子进程，轮询每 2.5 秒 6 次调用 × 3 次重试，雪崩 | 删除诊断子进程；**所有** `subprocess` 统一 `CREATE_NO_WINDOW` + `stdin=DEVNULL`；轮询失败不再重试 |
 | 锁屏后 `ectool` 全部 `rc=5`（空输出） | 在 CrosKeys 进程内直接调 `user32!LockWorkStation()`，即使放到线程里，之后该进程派生的所有子进程都失败，直到注销 | 改为启动独立的 `rundll32.exe user32.dll,LockWorkStation`（隐藏窗口）锁屏；实测锁屏期间与解锁后 `ectool` 全部 `rc=0` |
 | 锁屏期间仍轮询 EC、钩子收到系统键 | — | 用 `WTSQuerySessionInformationW(WTSSessionInfoEx)` 的 `SessionFlags` 检测会话锁定（0=锁定，1=解锁）；锁定期间暂停轮询、忽略按键，解锁后立即重置熔断、重装钩子、刷新状态并重新应用充电设置 |
@@ -298,10 +302,10 @@ v1.2 起，`hk_volume_up/down/mute`、`hk_brightness_up/down`、`hk_play_pause`�
 CrosKeys.exe (PyInstaller onefile, windowed, requireAdministrator)
  ├─ ui/            PySide6 界面（theme 双主题 / icons 自绘 SVG / widgets 自绘控件 / pages 5 页 / main 窗口+托盘）
  ├─ i18n.py        中 / 英 / 俄词典与 t() 取词、binding_label() 绑定名
- ├─ engine.py      WH_KEYBOARD_LL 全局低级钩子 + 动作分发 + 双执行器 Runner（fast 快速 / runner 常规）+ 2.5s 轮询 + 锁屏看门狗
+ ├─ engine.py      WH_KEYBOARD_LL 全局低级钩子 + 动作分发 + 双执行器 Runner（fast 快速 / runner 常规）+ 2.5s 轮询 + 锁屏看门狗 + 锁屏后关屏
  ├─ session.py     WTSQuerySessionInformationW(WTSSessionInfoEx) 判断当前会话是否锁定
  ├─ keys.py        SendInput 封装、扫描码表、tap_combo/tap_key；合成事件带 dwExtraInfo 标记
- ├─ ec.py          ectool.exe 封装（PWM/风扇/温度/充电/电池）+ EC 熔断退避 + crosecservice 启停 + rundll32 锁屏
+ ├─ ec.py          ectool 解析（环境变量 > 系统安装 > 内置解压到 %LOCALAPPDATA%\CrosKeys\crosec）+ 封装（PWM/风扇/温度/充电/电池）+ EC 熔断退避 + crosecservice 启停 + crosec 驱动按需安装 + rundll32 锁屏 + SC_MONITORPOWER 关屏
  ├─ touchpad.py    SetupAPI 枚举 HID 设备并按 UP:000D_U:0005 匹配触摸板，DIF_PROPERTYCHANGE 禁用/启用；注册表回退
  ├─ brightness.py  WMI root\wmi WmiMonitorBrightness(Methods)，用 VT_I4 VARIANT 调 IDispatch::Invoke
  ├─ audio.py       Core Audio（pycaw）：扬声器音量/静音 + 麦克风采集端点静音
@@ -363,7 +367,7 @@ CrosKeys.exe (PyInstaller onefile, windowed, requireAdministrator)
 | 配置迁移 | 旧版 config 载入后 `version` 升为 3，补齐 `ui.theme=light`、`ui.language=zh`、`touchpad.enabled=true`，22 条绑定，9 个退役绑定已移除 |
 | 截图核对 | `probe\shot.py [输出目录] [light\|dark] [zh\|en\|ru]` 输出 `{page}_{theme}_{lang}.png`（control / keyboard / device / settings / about），已逐张核对中文亮色、中文暗色、英文亮色、俄文暗色，无溢出/截断 |
 | install.ps1 | 在管理员 PowerShell 下完整跑通：复制、快捷方式、注册计划任务（登录延迟 3s / Highest / Interactive / `--minimized`）、清理旧 Run 值、启动 |
-| 安装一致性 | 备份目录 `CrosKeys.exe` 与 `%LOCALAPPDATA%\Programs\CrosKeys\CrosKeys.exe` SHA-256 均为 `9A87EDE7…595A65`（v1.4），46,972,257 字节，计划任务 `\CrosKeys` Running |
+| 安装一致性 | 备份目录 `CrosKeys.exe` 与 `%LOCALAPPDATA%\Programs\CrosKeys\CrosKeys.exe` SHA-256 均为 `E7AD9004…7179F7`（v1.5），47,265,578 字节，计划任务 `\CrosKeys` Running；启动日志 `ec: tool=C:\Program Files\crosec\ectool.exe`（系统版本优先） |
 | 亮度步进设置（v1.3） | 设置页「通用」卡片显示「亮度步进」分段（1% / 2% / 5% / 10%，默认 5%），截图核对对齐正常；配置迁移后 `version=4`、`brightness.step=5`，既有 `ui.theme=dark`、22 条绑定与充电设置保持不变 |
 | 设备提示横幅 | 控制中心顶部与关于页均显示琥珀色「仅适用于 Redrix 设备」横幅，中文亮色、俄文暗色截图核对无溢出/截断；仅文字提示，无安装或启动限制 |
 | 开机自启 | 计划任务 `\CrosKeys`，`HKCU\...\Run\CrosKeys` 已删除（单入口） |
@@ -468,3 +472,88 @@ CrosKeys.exe (PyInstaller onefile, windowed, requireAdministrator)
 | 手指点按侧边栏 5 个导航项 | 逐一切换页面成功 |
 
 **v1.4 构建与安装**：`CrosKeys.exe` 46,972,257 字节，SHA-256 `9a87ede785d1c013c084131f51db5d198a184066045ba318b465cb5f40595a65`；已安装并启动，计划任务 `\CrosKeys` Running；中 / 英 / 俄三套 15 张截图已重新渲染核对，放大控件后无溢出、无截断。
+
+---
+
+## 十七、v1.5：滚动性能、内置 crosec、锁屏熄屏（2026-12-26）
+
+### 17.1 滑动卡顿：根因与修复
+
+**根因**：每张卡片 `Card` 都挂了 `QGraphicsDropShadowEffect(blur=26)`。这是 Qt 的**软件高斯模糊**，不是 GPU 阴影；本机屏幕 2256×1504、系统缩放 200%（`devicePixelRatio=2.0`），每次滚动重绘都要把每张卡片重新渲染成位图再做 26px 模糊，单帧耗时 40–85 ms，惯性滚动只能跑到 12–17 帧。
+
+| 页面 | 修复前（整窗重绘） | 修复后（整窗重绘） |
+|---|---|---|
+| 控制中心 | 60.8 ms / 17 fps | 10.8 ms / 94 fps |
+| 键盘映射 | 84.5 ms / 12 fps | 10.5 ms / 95 fps |
+| 设备控制 | 59.3 ms / 16 fps | 10.7 ms / 95 fps |
+| 设置 | 40.7 ms / 25 fps | 9.1 ms / 111 fps |
+
+（`probe\bench_scroll.py` 逐页强制重绘 25 帧取中位数；实际滚动只重绘露出的条带，比整窗更轻。）
+
+**改动**
+
+| 改动 | 说明 |
+|---|---|
+| 去掉卡片阴影 | `Card` 改为平面卡片 + 1px 细边框（Apple 分组列表风格），删除 `theme.shadow()` 与 `QGraphicsDropShadowEffect`、`SHADOW_ALPHA`。仅此一项 60–85 ms → 13–14 ms |
+| 字体缓存 | `theme.font()` 原来每次调用都新建 `QFont` 并重新解析字体族；自绘控件在 `paintEvent` 里每帧调用，改为按 `(size, weight, spacing)` 缓存（`QFont` 隐式共享，只读安全），整窗重绘再降到约 10 ms |
+| 惯性定时器锁 60 帧 | `Page` 里给 `QScroller` 显式设置 `ScrollMetric.FrameRate = Fps60`，避免平台默认值偏低 |
+| 空闲重绘去重 | 侧边栏 EC 状态只在状态变化时重设样式；风扇 / 温度 / 亮度 / 音量 / 电池等每 2.5–5 秒刷新的文字用 `_set_text()` 跳过相同文本，不再触发无意义重绘 |
+| 清理 | 移除不再使用的 `QColor` 导入、`SHADOW_ALPHA` 主题项 |
+
+**惯性实测**（`probe\bench_flick.py`，键盘映射页模拟快滑）：惯性阶段 54 次滚动更新，频率 62.5 Hz，间隔中位数 16.0 ms、P90 16.7 ms，稳定 60 帧。
+
+### 17.2 内置 CoolStar crosec 2.0.7（ectool / crosecservice / 驱动）
+
+`vendor\crosec\` 内置了 CoolStar `crosec.2.0.7` 的文件（与 `coolstar/driverinstallers` 仓库 `crosec/` 逐字节一致，本机 `C:\Program Files\crosec\` 里的同名文件哈希完全相同）：
+
+| 文件 | 大小 | SHA-256 |
+|---|---|---|
+| `ectool.exe` | 190,976 | `92e89ce36be3ba65bade8b7c873f27570899e51ea4b1df53b47475d29a510367` |
+| `crosecservice.exe` | 17,920 | `aa70fc0e3bcfd03ad53d0e5442dbd5a9fad46e1e2e5975c13f84186e35fde709` |
+| `drivers\*.inf/.sys/.cat` | 7 套共 336,805 | crosecbus、croseccodec、croseci2c、crosectypec、crosecvivaldi、croskblight、crossensors（CoolStar 签名驱动包） |
+
+PyInstaller 把这些文件打进 onefile exe 的 `crosec\` 目录。运行时解析顺序：
+
+1. 环境变量 `CROSKEYS_CROSEC_DIR` 指定的目录（调试 / 测试用）
+2. 系统安装的 `C:\Program Files\crosec\`（**优先**，将来用户手动升级 crosec 后仍用新版本）
+3. 内置副本：onefile 每次启动都会解压到临时目录，所以内置文件只解压一次到 `%LOCALAPPDATA%\CrosKeys\crosec\`（大小 + SHA-256 校验，内容变了才重写），`ectool` 从固定路径启动，`crosecservice` 退出后也能继续常驻
+
+**缺少驱动时自动安装**：启动时在常规执行器线程里检查——若 `C:\Windows\System32\drivers\crosecbus.sys` 不存在且注册表存在 `ACPI\GOOG0004` 设备，则执行 `pnputil /add-driver "<解压目录>\drivers\*.inf" /install`（程序本身以管理员运行），随后重置熔断器并等待 1.5 秒让 PnP 启动设备；系统已安装 crosec 时这一步只做一次 `os.path.isfile()` 检查。
+
+**冻结版实测**：临时把系统 `C:\Program Files\crosec\ectool.exe` 改名隐藏后运行 `dist\CrosKeys.exe --diag`：`diag.log` 记录 `ectool=C:\Users\Administrator\AppData\Local\CrosKeys\crosec\ectool.exe`，`kb_get`、`kb_set` 及 7 种启动方式全部 `rc=0`；缓存文件 SHA-256 与内置一致。恢复系统文件后正常启动日志显示 `ec: tool=C:\Program Files\crosec\ectool.exe`。
+
+### 17.3 开箱即用：Python 与依赖全部在 exe 内
+
+`CrosKeys.exe` 是 PyInstaller onefile，构建产物经 `Analysis-00.toc` 核对已包含：
+
+- `python313.dll`、`python3.dll`、`base_library.zip`（Python 3.13 运行时）
+- `PySide6\Qt6Core.dll`、`Qt6Gui.dll`、`Qt6Widgets.dll`、`Qt6Svg.dll` 等 Qt 库，以及 `comtypes`、`pycaw`、`win32com`（pywin32）纯 Python 包
+- `VCRUNTIME140.dll`、`VCRUNTIME140_1.dll`、`MSVCP140.dll` 等 VC++ 运行库
+
+因此全新 Windows 11 **不需要**安装 Python、pip、VC++ 运行库、ectool 或 CoolStar crosec 安装包；安装 zip 仍只有 `CrosKeys.exe` + `install.ps1` + 说明 + 许可证。唯一前提是 Windows 11 本身以及触摸板 / 音频等 CoolStar 基础驱动（那是操作系统能正常使用的前提，不属于本程序运行环境）。
+
+### 17.4 锁屏即熄屏
+
+原来按锁屏键后 Windows 会保持锁屏画面直到显示超时。v1.5 起：
+
+1. 锁屏动作仍通过 `rundll32.exe user32.dll,LockWorkStation` 锁定（避免进程内调用导致之后 `ectool` 全部 `rc=5`）；钩子同时识别用户自己按下的 **Win+L**。
+2. `_schedule_blank()` 做 1.5 秒去抖后启动后台线程 `_blank_after_lock()`：每 50 ms 查询 `session.lock_state()`，确认会话已锁定（`True`）才继续；最多等 2 秒，若接口返回未知（`None`）则 0.7 秒后继续；锁屏失败（一直 `False`）则不会关屏，避免把未锁定的桌面关黑。
+3. 再等 0.2 秒让锁屏淡入完成，调用 `ec.monitor_off()`：`SendMessageTimeoutW(HWND_BROADCAST, WM_SYSCOMMAND(0x0112), SC_MONITORPOWER(0xF170), 2, SMTO_ABORTIFHUNG, 1000)`，等同于按显示器电源键立即熄屏，任意按键 / 触摸唤醒回到锁屏。
+4. 全部是标准 Win32 API，不读写本机任何设置、不依赖特定机型，全新安装即可用。
+
+**测试**：`t_unit.py` 校验广播参数（`0xFFFF / 0x0112 / 0xF170 / 2`）、锁屏后只关屏一次（去抖）、钩子对 Win+L 触发关屏而对普通按键不触发；三项全部通过。实机按键锁定与熄屏由用户按锁屏键验证（见日志 `display off=True`）。
+
+### 17.5 回归与交付
+
+| 测试 | 结果 |
+|---|---|
+| `probe\t_unit.py`（含新增：内置 ectool / crosecservice / 7 个驱动包存在、环境变量覆盖、系统缺失时回退内置、冻结模式解压到缓存且二次复用、内容变化刷新、驱动检测、`monitor_off` 广播参数、锁屏去抖、Win+L 触发） | 全部 PASS |
+| `probe\t_touch.py`（含新增：5 页滚动区 `FrameRate=Fps60`、字体缓存命中） | 全部 PASS |
+| `probe\t_ui.py` | 主题 / 语言切换、恢复默认绑定正常，配置恢复原值 |
+| `probe\bench_scroll.py` / `bench_flick.py` | 见 17.1 |
+| `probe\shot.py`（light/zh、light/en、dark/ru 共 15 张） | 已重新渲染替换仓库截图，无溢出、无截断；关于页与侧边栏显示 1.5 |
+| i18n 审计 | 213 个键 × 中 / 英 / 俄 三语完全一致，无缺失 / 多余 |
+| 静态审计（未用导入 / 未引用定义） | 无未用导入；仅剩 Qt 事件回调等按约定实现的方法 |
+| 安装 | `install.ps1` 跑通，`%LOCALAPPDATA%\Programs\CrosKeys\CrosKeys.exe` 与备份均为 `E7AD9004…7179F7`（47,265,578 字节）；计划任务 `\CrosKeys` Running；日志 `ec: tool=C:\Program Files\crosec\ectool.exe`、`hook installed: True`、`takeover backlight: stopped crosecservice=True` |
+
+**v1.5 构建**：`CrosKeys.exe` 47,265,578 字节，SHA-256 `e7ad900419cbde910d5c58c3083cf1a320f15df1860ed66799cd47cc3f7179f7`；`CrosKeys-v1.5.zip` 见 Release 说明中的哈希。
