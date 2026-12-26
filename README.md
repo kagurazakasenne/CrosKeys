@@ -18,7 +18,7 @@ Chromebook 装 Windows 后，键盘顶排 15 颗键会被识别成 F1–F12 / Ca
 
 - **顶排 15 键重新映射**：后退、刷新、全屏、任务视图、截屏、屏幕亮度 ±、键盘背光、播放/暂停、麦克风静音、静音、音量 ±、锁屏，全部可重新录制
 - **多媒体键 ⇄ F1–F12 模式**：一键切换（默认 `Ctrl+Alt+F`）
-- **键盘背光**：0–100% 无级调节，背光键循环档位（0 / 20 / 40 / 60 / 80 / 100%），接管原厂自动背光
+- **键盘背光**：0–100% 无级调节，背光键循环档位（0 / 20 / 40 / 60 / 80 / 100%）；接管原厂自动背光并在后台持续守护，原厂服务被开机启动项重新拉起时会自动再次停用，设定好的亮度不会被按键重新点亮
 - **屏幕亮度**：步进可选 1% / 2% / 5% / 10%，按住连发步长减半
 - **风扇**：自动 / 安静 / 平衡 / 性能 / 手动，实时转速、占空比与温度
 - **音量 / 麦克风静音 / 播放控制**
@@ -44,7 +44,7 @@ Chromebook 装 Windows 后，键盘顶排 15 颗键会被识别成 F1–F12 / Ca
 
 CrosKeys 已经把运行所需的一切打进 exe：Python 运行时、PySide6 等依赖库、CoolStar `ectool.exe` / `crosecservice.exe` 和 crosec 驱动包（2.0.7）。全新系统**不需要**另外安装 Python、ectool 或 VC++ 运行库；如果系统里还没有 crosec 驱动，首次启动会自动安装。系统已装 `C:\Program Files\crosec\` 时优先用系统版本，否则自动解压内置副本到 `%LOCALAPPDATA%\CrosKeys\crosec\`。
 
-1. 打开 [Releases](../../releases)，下载 `CrosKeys-v1.5.zip`（或直接下载 `CrosKeys.exe`）。
+1. 打开 [Releases](../../releases)，下载 `CrosKeys-v1.6.zip`（或直接下载 `CrosKeys.exe`）。
 2. 解压后，在解压目录打开**管理员 PowerShell**，执行：
 
    ```powershell
@@ -116,7 +116,7 @@ python -m PyInstaller --noconfirm CrosKeys.spec
 
 | 脚本 | 作用 |
 |---|---|
-| `t_unit.py` | 纯逻辑单元检查（线程队列、配置迁移、键名表、轮询交替、日志轮转、内置 ectool 解析与解压），不碰硬件 |
+| `t_unit.py` | 纯逻辑单元检查（线程队列、配置迁移、键名表、轮询交替、日志轮转、内置 ectool 解析与解压、按键录制、背光接管守护与亮度漂移恢复），不碰硬件 |
 | `t_brightstep.py` | 亮度步进 1 / 2 / 5% 实测 |
 | `t_ui.py` | 主题 / 语言切换、恢复默认绑定 |
 | `shot.py [目录] [light\|dark] [zh\|en\|ru]` | 渲染 5 个页面截图 |

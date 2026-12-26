@@ -243,6 +243,9 @@ class Engine(QObject):
         self._locked = False
         self._last_reinstall = 0.0
         self._last_br_sync = 0.0
+        self._last_crosec_chk = 0.0
+        self._crosec_kills = 0
+        self._stopped = False
         self._br_gen = 0
         self._poll_tick = 0
         self.ec_ok = bool(self.available["ec"])
@@ -308,12 +311,23 @@ class Engine(QObject):
 
     # -------------------------------------------------------------- capture ---
     def start_capture(self, cb):
-        self._capture_cb = cb
+        old, self._capture_cb = self._capture_cb, cb
         self._capturing = True
+        if old is not None and old is not cb:
+            # switching the recording target: let the previous widget reset
+            try:
+                old(None)
+            except Exception:  # noqa: BLE001
+                pass
 
     def cancel_capture(self):
+        cb, self._capture_cb = self._capture_cb, None
         self._capturing = False
-        self._capture_cb = None
+        if cb is not None:
+            try:
+                cb(None)
+            except Exception:  # noqa: BLE001
+                pass
 
     def _on_capture_main(self, chord):
         cb, self._capture_cb = self._capture_cb, None
@@ -327,7 +341,7 @@ class Engine(QObject):
         self.log("ec: tool=%s" % (ec.ectool_path() or "missing"))
         self._hook_thread = threading.Thread(target=self._hook_loop, daemon=True)
         self._hook_thread.start()
-        if self.cfg.get("backlight", {}).get("takeover", True):
+        if self.takeover_enabled():
             ok = ec.crosec_stop()
             self.log("takeover backlight: stopped crosecservice=%s" % ok)
         self.runner.submit(self._startup_apply)
@@ -410,9 +424,19 @@ class Engine(QObject):
         self.fan_rpms = rpms
         self.fan_duties = ec.fan_duties()
         d = ec.kb_get()
-        if d is not None and abs(d - self.kb_duty) > 200:
-            self.kb_duty = d
-            self.sig_state.emit("kb")
+        if d is not None:
+            target = self._bl_target
+            if self.takeover_enabled() and target is not None and abs(d - target) > 200:
+                # something outside CrosKeys changed the EC duty (crosecservice
+                # racing at logon, firmware reset): put the wanted level back
+                ok, out = ec.kb_set(target)
+                d2 = ec.kb_get()
+                self.log("backlight: EC duty %s != target %s, restored ok=%s read=%s" % (
+                    d, target, ok, d2))
+                d = d2 if d2 is not None else target
+            if abs(d - self.kb_duty) > 200:
+                self.kb_duty = d
+                self.sig_state.emit("kb")
         if tick % 2:
             self.temps = ec.temps()
         else:
@@ -469,6 +493,49 @@ class Engine(QObject):
             user32.UnhookWindowsHookEx(self._hook)
             self._hook = None
 
+    def takeover_enabled(self):
+        return bool(self.cfg.get("backlight", {}).get("takeover", True))
+
+    def _stop_crosec(self, why):
+        """Kill a crosecservice instance that came back while takeover is on."""
+        ok = ec.crosec_stop()
+        self._crosec_kills += 1
+        self.log("takeover backlight: crosecservice reappeared (%s), stopped=%s" % (why, ok))
+        if ok and self.available["ec"]:
+            self.runner.submit(self._restore_backlight_target, coalesce="kb_set")
+
+    def _restore_backlight_target(self):
+        """Put the EC back to the level the user asked for after an external change."""
+        target = self._bl_target
+        if target is None or not self.available["ec"]:
+            return
+        cur = ec.kb_get(force=True)
+        if cur is None or abs(cur - target) <= 200:
+            return
+        ok, out = ec.kb_set(target)
+        d = ec.kb_get(force=True)
+        self.log("backlight: EC duty %s != target %s, restored ok=%s read=%s" % (
+            cur, target, ok, d))
+        self.kb_duty = d if d is not None else target
+        self.sig_state.emit("kb")
+
+    def set_takeover(self, on):
+        on = bool(on)
+        self.cfg.setdefault("backlight", {})["takeover"] = on
+        self.cfg.save()
+        self.log("takeover backlight: enabled=%s" % on)
+        self.runner.submit(lambda v=on: self._apply_takeover(v), coalesce="takeover")
+
+    def _apply_takeover(self, on):
+        if on:
+            if ec.crosec_running():
+                ok = ec.crosec_stop()
+                self.log("takeover backlight: stopped crosecservice=%s" % ok)
+            self._restore_backlight_target()
+        else:
+            ok = ec.crosec_start()
+            self.log("takeover backlight: started crosecservice=%s" % ok)
+
     def _watch_hook(self):
         if self._hook_thread is None or not self._hook_thread.is_alive():
             self.log("hook thread not alive, restarting")
@@ -476,6 +543,14 @@ class Engine(QObject):
             self._hook_thread = threading.Thread(target=self._hook_loop, daemon=True)
             self._hook_thread.start()
             return
+        now = time.monotonic()
+        # ---- backlight takeover guard: Windows' Startup folder launches
+        # crosecservice at logon, racing with the first kill; kill it again
+        # whenever it shows up so the backlight stays where the user set it.
+        if self.takeover_enabled() and now - self._last_crosec_chk >= 1.0:
+            self._last_crosec_chk = now
+            if ec.crosec_running():
+                self._stop_crosec("watchdog")
         # ---- session lock / unlock tracking (lock screen, Win+L) ----------
         st = session.lock_state()
         if st is not None and st != self._locked:
@@ -500,7 +575,6 @@ class Engine(QObject):
         # ---- safety heartbeat: Windows silently drops LL hooks after a slow
         # callback, so re-install on a slow tick while unlocked -------------
         if not self._locked and self._hook_thread_id:
-            now = time.monotonic()
             if now - self._last_reinstall >= 15.0:
                 self._last_reinstall = now
                 user32.PostThreadMessageW(self._hook_thread_id, WM_HOOK_REINSTALL, 0, 0)
@@ -511,7 +585,10 @@ class Engine(QObject):
                 self.runner.submit(self._sync_brightness, coalesce="brsync")
 
     def stop(self):
-        if self.cfg.get("backlight", {}).get("takeover", True):
+        if self._stopped:
+            return
+        self._stopped = True
+        if self.takeover_enabled():
             ec.crosec_start()
         self._capturing = False
         if self._hook_thread_id:
@@ -545,16 +622,21 @@ class Engine(QObject):
 
         # ---- capture mode -------------------------------------------------
         if self._capturing:
-            if down:
-                mods = self._active_mods()
-                if vk == 0x1B and not mods and scan == 0x01:
-                    self._capturing = False
-                    self.sig_capture.emit(None)
-                    return 1
-                chord = {"vk": vk, "scan": scan, "mods": sorted(mods),
-                         "name": self.key_name(scan, vk)}
+            if not down:
+                # key-up of a key pressed before recording started: never
+                # swallow it, otherwise the target would see a stuck key
+                return user32.CallNextHookEx(None, ncode, wparam, lparam)
+            mods = self._active_mods()
+            if vk == 0x1B and not mods and scan == 0x01:
                 self._capturing = False
-                self.sig_capture.emit(chord)
+                self.sig_capture.emit(None)
+                return 1
+            chord = {"vk": vk, "scan": scan, "mods": sorted(mods),
+                     "name": self.key_name(scan, vk)}
+            self._capturing = False
+            # swallow the auto-repeats and the key-up of the recorded key
+            self._swallowed[key] = {"action": "none"}
+            self.sig_capture.emit(chord)
             return 1
 
         # ---- normal dispatch ---------------------------------------------
@@ -817,6 +899,8 @@ class Engine(QObject):
                 self.kb_duty = d
                 if self._bl_target is None:
                     self._bl_target = d
+                elif self.takeover_enabled() and abs(d - self._bl_target) > 200:
+                    self._restore_backlight_target()
             self._set_ec_ok(d is not None)
             m = ec.charge_mode(force=True)
             if m is not None:

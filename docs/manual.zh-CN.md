@@ -6,12 +6,12 @@
 > 该提示同样显示在程序界面的「**控制中心**」页顶部横幅与「**关于**」页中（中 / 英 / 俄三语），安装与启动不做任何机型校验或限制。
 >
 > 运行环境：上述 Redrix 设备安装 Windows 11（CoolStar 触摸板 / 音频等基础驱动就绪）。**无需另装 Python 或 ectool**——Python 运行时、PySide6 等依赖、VC++ 运行库、CoolStar `ectool.exe` / `crosecservice.exe` 与 7 个签名 crosec 驱动包都已内置在 `CrosKeys.exe` 中，缺少 crosec 驱动时首次启动会自动安装
-> 版本：**1.5**（2026-12-26）　作者：WorkBuddy AI
+> 版本：**1.6**（2026-12-26）　作者：WorkBuddy AI
 
 CrosKeys 是一个单文件常驻小工具（Apple 风格界面，PySide6 实现），用来解决 **Chromebook 标准键盘（15 键顶排）与 Windows 标准键盘之间的冲突**，并把手动控制能力补上：
 
 - 顶排 15 颗键 → 映射成 Windows 下真正有用的动作（后退、刷新、全屏、任务视图、截屏、亮度 ±、键盘背光、播放/暂停、麦克风静音、静音、音量 ±、锁屏）
-- 键盘背光：0–100% 无级调节 + 背光键循环档位（0 / 20 / 40 / 60 / 80 / 100%），并接管原厂自动背光
+- 键盘背光：0–100% 无级调节 + 背光键循环档位（0 / 20 / 40 / 60 / 80 / 100%），并接管原厂自动背光（后台持续守护，原厂服务被开机启动项重新拉起时自动再次停用）
 - 风扇：自动 / 安静 / 平衡 / 性能 / 手动占空比，实时转速与温度（在控制中心）
 - 屏幕亮度、系统音量、麦克风静音、播放控制
 - 把 `Ctrl + 退格` 变成真正的 Delete
@@ -22,6 +22,7 @@ CrosKeys 是一个单文件常驻小工具（Apple 风格界面，PySide6 实现
 - **v1.3 修订**：全量代码审查——修复跨线程 COM 复用、配置迁移残留 `top_labels`、CapsLock 连续切换竞态、浏览器键名错位等缺陷；清理无用图标 / 函数 / 配置项；轮询交替采集、`fan_count` 缓存、日志文件轮转、`optimize=1` 等效率优化（详见第十五节）
 - **v1.4 新增**：触摸屏适配——页面支持手指惯性滑动（QScroller），滑块可直接用手指拖动且不触发翻页，全部按钮 / 开关 / 分段控件 / 菜单放大到适合手指点击的尺寸，动作下拉菜单按类别拆成 7 个子菜单（详见第十六节）
 - **v1.5 新增**：① 滚动流畅度——去掉每张卡片上的软件阴影（2x DPI 下每帧 60–85 ms 的卡顿元凶）并缓存字体，整窗重绘由约 15 fps 提升到约 95 fps，惯性滚动稳定 60 帧；② 开箱即用——内置 CoolStar crosec 2.0.7 的 `ectool.exe`、`crosecservice.exe` 与 7 个签名驱动包，系统没有 crosec 时自动解压到用户目录、缺少驱动时自动安装，全新 Windows 无需安装 Python、ectool 或其他环境
+- **v1.6 新增**：修复背光「设好又自己亮」——原厂 `crosecservice.exe` 被登录启动项（`ProgramData\...\Startup\crosecservice.lnk`）在登录时重新拉起，与首次停用形成竞态；改为后台每秒守护（Toolhelp32 枚举 + `TerminateProcess`，不再派生子进程），发现即停用并恢复用户设定亮度；同时修复录制按键切换目标/主题切换后旧控件卡住、录制后自动重复误触发、风扇模式切换阻塞 UI、开机自启失败不回弹等缺陷，并做了一轮效率优化（详见第十八节）
 - 所有动作都可在界面里**重新录制按键**
 
 ---
@@ -30,7 +31,7 @@ CrosKeys 是一个单文件常驻小工具（Apple 风格界面，PySide6 实现
 
 | 文件 | 说明 |
 |---|---|
-| `CrosKeys.exe` | 单文件程序（47,265,578 字节，约 45 MB，已内置 Python 3.13 运行时、PySide6 等全部依赖、VC++ 运行库，以及 CoolStar crosec 2.0.7 的 `ectool.exe` / `crosecservice.exe` / 7 个签名驱动包；目标机无需安装 Python、ectool 或 VC++ 运行库；清单为 `requireAdministrator`，启动会弹一次 UAC） |
+| `CrosKeys.exe` | 单文件程序（47,268,433 字节，约 45 MB，已内置 Python 3.13 运行时、PySide6 等全部依赖、VC++ 运行库，以及 CoolStar crosec 2.0.7 的 `ectool.exe` / `crosecservice.exe` / 7 个签名驱动包；目标机无需安装 Python、ectool 或 VC++ 运行库；清单为 `requireAdministrator`，启动会弹一次 UAC） |
 | `install.ps1` | 安装脚本（需管理员）：复制到 `%LOCALAPPDATA%\Programs\CrosKeys`、建开始菜单快捷方式、注册登录计划任务（最高权限、免 UAC 自启）、清理旧自启项与旧背光守护、启动 |
 | `使用说明.md` | 本文件 |
 | `源代码\` | 完整 Python 源码（与工作区 `croskeys\` 同步）与 `probe\` 实测脚本 |
@@ -84,7 +85,7 @@ Remove-Item -Recurse -Force "$env:APPDATA\CrosKeys"
 
 ## 三、界面（v1.2：5 个页面）
 
-左侧 228px 侧边栏 + 系统托盘（关闭窗口最小化到托盘，双击图标打开），侧边栏底部显示版本号 `v1.5`。
+左侧 228px 侧边栏 + 系统托盘（关闭窗口最小化到托盘，双击图标打开），侧边栏底部显示版本号 `v1.6`。
 
 | 页面 | 图标 | 功能 |
 |---|---|---|
@@ -92,7 +93,7 @@ Remove-Item -Recurse -Force "$env:APPDATA\CrosKeys"
 | **键盘映射** | 键盘 | 顶部说明卡（解释本页作用：把 Chromebook 顶排按键适配为 Windows 键位布局）；顶排 15 键逐行映射（`录制按键` 重新绑定物理键、右侧下拉选择动作、当前扫描码/输出提示）；**功能键模式快捷键行**（多媒体键 ⇄ F1–F12，与顶排功能键放在一起）；Delete 键（Ctrl+退格）录制；**大小写锁定**（开关 + 当前状态 + 快捷键录制，v1.2 从设备页移入）；「恢复默认」按钮 |
 | **设备控制** | 滑块 | ① **键盘背光**：开关、大号百分比、滑块、档位按钮、`接管背光（停用原厂自动背光）` 开关、背光循环快捷键录制　② **触摸板**：开关 + 当前状态 + 快捷键录制　③ **电池充电**：开关 + 电量百分比 + 当前充电状态 + 模式说明 |
 | **设置** | 齿轮 | ① 外观：主题（亮色 / 暗色）、语言（中文 / English / Русский），选择后界面立即重建　② 通用：开机自动启动、关闭到托盘、**亮度步进（1% / 2% / 5% / 10%）**、打开面板快捷键录制 |
-| **关于** | 信息 | 版本 1.5、**「仅适用于 Redrix 设备」提示横幅**、依赖状态检测（EC / 钩子 / WMI 亮度 / Core Audio）、配置路径、退出按钮 |
+| **关于** | 信息 | 版本 1.6、**「仅适用于 Redrix 设备」提示横幅**、依赖状态检测（EC / 钩子 / WMI 亮度 / Core Audio）、配置路径、退出按钮 |
 
 **v1.2 菜单调整说明**（相对 v1.1）：
 
@@ -366,7 +367,7 @@ CrosKeys.exe (PyInstaller onefile, windowed, requireAdministrator)
 | 配置迁移 | 旧版 config 载入后 `version` 升为 3，补齐 `ui.theme=light`、`ui.language=zh`、`touchpad.enabled=true`，22 条绑定，9 个退役绑定已移除 |
 | 截图核对 | `probe\shot.py [输出目录] [light\|dark] [zh\|en\|ru]` 输出 `{page}_{theme}_{lang}.png`（control / keyboard / device / settings / about），已逐张核对中文亮色、中文暗色、英文亮色、俄文暗色，无溢出/截断 |
 | install.ps1 | 在管理员 PowerShell 下完整跑通：复制、快捷方式、注册计划任务（登录延迟 3s / Highest / Interactive / `--minimized`）、清理旧 Run 值、启动 |
-| 安装一致性 | 备份目录 `CrosKeys.exe` 与 `%LOCALAPPDATA%\Programs\CrosKeys\CrosKeys.exe` SHA-256 均为 `E7AD9004…7179F7`（v1.5），47,265,578 字节，计划任务 `\CrosKeys` Running；启动日志 `ec: tool=C:\Program Files\crosec\ectool.exe`（系统版本优先） |
+| 安装一致性 | 备份目录 `CrosKeys.exe` 与 `%LOCALAPPDATA%\Programs\CrosKeys\CrosKeys.exe` SHA-256 均为 `6521EC4F…D14E1`（v1.6），47,268,433 字节，计划任务 `\CrosKeys` Running；启动日志 `ec: tool=C:\Program Files\crosec\ectool.exe`（系统版本优先） |
 | 亮度步进设置（v1.3） | 设置页「通用」卡片显示「亮度步进」分段（1% / 2% / 5% / 10%，默认 5%），截图核对对齐正常；配置迁移后 `version=4`、`brightness.step=5`，既有 `ui.theme=dark`、22 条绑定与充电设置保持不变 |
 | 设备提示横幅 | 控制中心顶部与关于页均显示琥珀色「仅适用于 Redrix 设备」横幅，中文亮色、俄文暗色截图核对无溢出/截断；仅文字提示，无安装或启动限制 |
 | 开机自启 | 计划任务 `\CrosKeys`，`HKCU\...\Run\CrosKeys` 已删除（单入口） |
@@ -545,3 +546,63 @@ PyInstaller 把这些文件打进 onefile exe 的 `crosec\` 目录。运行时�
 | 安装 | `install.ps1` 跑通，`%LOCALAPPDATA%\Programs\CrosKeys\CrosKeys.exe` 与备份均为 `276E7197…5BC434`（47,264,521 字节）；计划任务 `\CrosKeys` Running；日志 `ec: tool=C:\Program Files\crosec\ectool.exe`、`hook installed: True`、`takeover backlight: stopped crosecservice=True` |
 
 **v1.5 构建**：`CrosKeys.exe` 47,264,521 字节，SHA-256 `276e71970b574f207075eec06794b691bc7ab0c48ec8ef409c91151c0f5bc434`；`CrosKeys-v1.5.zip` 见 Release 说明中的哈希。
+
+---
+
+## 十八、v1.6：背光接管守护、缺陷修复与效率优化（2026-12-26）
+
+### 18.1 背光「设好又自己亮」的根因
+
+用户反馈：把键盘背光调到关闭（或某个亮度）后，过一会儿又会自己亮起来。
+
+实测定位：
+
+1. 系统里存在 `C:/ProgramData/Microsoft/Windows/Start Menu\Programs\Startup\crosecservice.lnk`（CoolStar crosec 安装包创建），每次登录由资源管理器启动原厂背光服务 `crosecservice.exe`。
+2. CrosKeys 的计划任务在登录后 3 秒启动；onefile 首次解压需要时间，接管逻辑只在 `start()` 里停用一次 `crosecservice`。日志显示 `takeover backlight: stopped crosecservice=True` 的同一秒，`crosecservice.exe` 又被启动项拉起（父进程 explorer.exe），之后整个会话一直存活。
+3. 该服务监听键盘 HID 设备，任意按键会把 EC 背光 PWM 淡入到 100%，闲置约 4 秒后淡出。实测：服务存活时按一下 F15，`pwmgetduty kb` 从 0 → 65535 → 约 4 秒后回 0；结束 `crosecservice.exe` 后再按 F15，占空比保持 0。这就是「设置关闭后过一段时间（下次打字时）又亮」的原因。
+4. 另外，若其它进程或固件改动了 EC 占空比，v1.5 的轮询只会把新值读进界面，不会恢复用户设定值。
+
+### 18.2 修复
+
+| 改动 | 说明 |
+|---|---|
+| 后台守护 | `_watch_hook` 每秒检查一次：接管开启且 `crosecservice.exe` 存活时立刻结束它并记日志 `takeover backlight: crosecservice reappeared (watchdog), stopped=True`，随后在 EC 执行器上把占空比恢复为 `_bl_target` |
+| 快速进程检测 | `ec.py` 新增 Toolhelp32 枚举（`CreateToolhelp32Snapshot` / `Process32FirstW/NextW`）与 `OpenProcess + TerminateProcess`，不再为每次检查派生 `tasklist` / `taskkill` 子进程；仅在 `OpenProcess` 失败时回退 `taskkill` |
+| 轮询防漂移 | `_poll_fans` 读到的 `kb` 占空比与 `_bl_target` 相差超过 200 且接管开启时，写回目标值并记日志；解锁后的 `refresh_all` 同样恢复 |
+| 接管开关统一入口 | `Engine.set_takeover(on)`：写配置、在 EC 执行器上停用或启动服务；开启时立即停用并恢复目标亮度；设备页开关改调它（原先直接提交 `ec.crosec_stop`，不恢复亮度、不写日志） |
+| 文案 | 三语 `dev.takeover_desc` 补充「后台持续守护，原厂服务被开机启动项重新拉起时会再次停用」 |
+
+### 18.3 顺带修复的缺陷
+
+| 问题 | 根因 | 修复 |
+|---|---|---|
+| 录制按键时点另一行「录制」，旧行按钮永久停在「请按键」且禁用；录制中切换主题 / 语言会保留指向已销毁控件的回调 | `start_capture` 直接覆盖回调，旧控件收不到取消通知 | `start_capture` 替换回调前、`cancel_capture` 时都以 `None` 通知旧回调；`reload_ui` 重建界面前先 `cancel_capture()` |
+| 录制结束后长按的自动重复会触发该键原有绑定（例如录 F1 时触发「后退」） | 录制只吞掉首个 keydown，后续 repeat / up 走正常分发 | 录制成功时把该键写入 `_swallowed`，吞掉重复与抬起；录制态下 keyup 不再吞掉，避免开始录制前已按住的键卡住 |
+| 控制中心切换风扇模式时界面卡顿 | `set_fan_mode` 在 UI 线程同步派生 `ectool` 并等待 | 改为提交到 EC 执行器（`coalesce="fan_mode"`） |
+| 开机自启设置失败时开关仍显示开启 | `_auto` 忽略 `autostart.set_enabled()` 返回值 | 失败时回退开关状态并加 `_syncing` 防递归 |
+| 配置并发保存可能读到半更新字典 | `json.dump(dict(self))` 期间其他线程修改嵌套字典 | 保存前在锁内 `copy.deepcopy` 快照 |
+| 触摸屏测试触碰真实 EC 导致滑块用例偶发失败 | `t_touch.py` 用真实 `Engine`，异步 `set_backlight` 会写 EC 并回读覆盖滑块值 | 测试中置 `engine.available["ec"] = False`，纯 UI 验证 |
+
+### 18.4 效率优化
+
+| 改动 | 说明 |
+|---|---|
+| 进程检查不再派生子进程 | 原先 `crosec_running()` / `crosec_stop()` 每次 `tasklist` + `taskkill`（约 30–80 ms 且两个进程）；现为一次 Toolhelp 快照（约 0.2 ms）+ `TerminateProcess` |
+| 键盘映射行去重 | `HotkeyRow.refresh()` 只在和弦签名变化时重建 KeyCap 子控件 |
+| 设备页背光档位样式去重 | 百分比未变时不再重设 6 个档位按钮样式表 |
+| 控制中心文本去重 | 风扇模式说明、手动占空比百分比改用 `_set_text` |
+| 双 `engine.stop()` | `stop()` 增加幂等保护，退出时不再重复 `crosec_start` |
+
+### 18.5 验证与交付
+
+| 测试 | 结果 |
+|---|---|
+| `probe\t_unit.py`（新增：Toolhelp 枚举自身进程 / 不存在进程、`crosec_running` 一致、`crosec_stop` 空操作、录制切换 / 取消回调、录制 keyup 放行与重复吞掉、接管开关启停服务、守护杀掉重新出现的服务且关闭接管时不动作、EC 漂移恢复与轮询恢复） | 全部 PASS |
+| `probe\t_touch.py`（新增：测试不访问真实 EC；5 页 60 帧滚动、字体缓存等原检查） | 全部 PASS |
+| `probe\t_ui.py` | 主题 / 语言切换、恢复默认绑定正常 |
+| 实机守护验证 | 安装 v1.6 后启动，`crosecservice` 未运行；手动拉起 `crosecservice.exe` 并在 0.3 秒后按 F15：1 秒内被守护结束，`pwmgetduty kb` 始终保持目标值 6554；外部把占空比改为 0 后 2.5 秒内自动恢复到 6554；日志记录 `reappeared (watchdog)` 与 `EC duty 0 != target 6554, restored` |
+| 截图 | 重新渲染 15 张（zh / en 亮色、ru 暗色），关于页与侧边栏显示 1.6，接管说明文案完整显示 |
+| i18n / 静态审计 | 213 个键 × 三语一致；无未用导入 |
+| 安装 | `install.ps1` 安装成功，安装目录与备份均为 `6521EC4F…D14E1`（47,268,433 字节）；计划任务 `\CrosKeys` Running；停止后重新通过计划任务启动，日志 `takeover backlight: stopped crosecservice=True` |
+
+**v1.6 构建**：`CrosKeys.exe` 47,268,433 字节，SHA-256 `6521ec4fe855e97bb0db0138a746b29def34551c909375d5f5d70b269d4d14e1`；`CrosKeys-v1.6.zip` 见 Release 说明中的哈希。

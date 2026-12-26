@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu,
                                QPushButton, QScrollArea, QScroller, QScrollerProperties,
                                QSizePolicy, QVBoxLayout, QWidget)
 
-from .. import autostart, ec, i18n
+from .. import autostart, i18n
 from ..engine import action_choices, action_label
 from ..i18n import binding_label, t
 from ..keys import MOD_DISPLAY, MOD_ORDER, chord_label
@@ -14,7 +14,7 @@ from . import icons, theme
 from .widgets import (Card, KeyCap, Segmented, Separator, Slider, ToggleSwitch,
                       hbox, label, make_button)
 
-APP_VERSION = "1.5"
+APP_VERSION = "1.6"
 
 FAN_MODES = ["auto", "quiet", "balanced", "performance", "manual"]
 
@@ -342,6 +342,7 @@ class HotkeyRow(QWidget):
         self.clear_btn = make_button(t("common.clear"), "plain", small=True)
         self.clear_btn.clicked.connect(self._clear)
         row.addWidget(self.clear_btn)
+        self._keys_sig = object()
         self.refresh()
 
     def _set_capture_ui(self, on):
@@ -374,20 +375,25 @@ class HotkeyRow(QWidget):
         self.on_changed()
 
     def refresh(self):
-        while self.keys_box.count():
-            it = self.keys_box.takeAt(0)
-            w = it.widget()
-            if w:
-                w.deleteLater()
         ch = self.b.get("chord")
-        if not ch:
-            self.keys_box.addWidget(label(t("common.not_set"), 12.5, QFont.Weight.Normal, theme.TEXT3))
-        else:
-            mods = ch.get("mods", [])
-            for m in MOD_ORDER:
-                if m in mods:
-                    self.keys_box.addWidget(KeyCap(MOD_DISPLAY[m]))
-            self.keys_box.addWidget(KeyCap(ch.get("name") or chord_label({**ch, "mods": []}), accent=True))
+        sig = None
+        if ch:
+            sig = (ch.get("vk"), ch.get("scan"), tuple(ch.get("mods", [])), ch.get("name"))
+        if sig != self._keys_sig:
+            self._keys_sig = sig
+            while self.keys_box.count():
+                it = self.keys_box.takeAt(0)
+                w = it.widget()
+                if w:
+                    w.deleteLater()
+            if not ch:
+                self.keys_box.addWidget(label(t("common.not_set"), 12.5, QFont.Weight.Normal, theme.TEXT3))
+            else:
+                mods = ch.get("mods", [])
+                for m in MOD_ORDER:
+                    if m in mods:
+                        self.keys_box.addWidget(KeyCap(MOD_DISPLAY[m]))
+                self.keys_box.addWidget(KeyCap(ch.get("name") or chord_label({**ch, "mods": []}), accent=True))
         self.clear_btn.setEnabled(bool(ch) and not self._capturing)
 
 
@@ -573,7 +579,9 @@ class ControlPage(Page):
         self.engine.set_backlight_async(v)
 
     def _fan_mode(self, idx):
-        self.engine.set_fan_mode(FAN_MODES[idx])
+        mode = FAN_MODES[idx]
+        # EC writes spawn ectool; keep them off the UI thread
+        self.engine.runner.submit(lambda m=mode: self.engine.set_fan_mode(m), coalesce="fan_mode")
 
     def _fan_manual(self, v):
         if self._syncing:
@@ -607,11 +615,11 @@ class ControlPage(Page):
             mode = self.engine.fan_mode if self.engine.fan_mode in FAN_MODES else "auto"
             self._syncing = True
             self.fan_seg.setCurrent(FAN_MODES.index(mode))
-            self.fan_cap.setText(fan_mode_caption(mode))
+            _set_text(self.fan_cap, fan_mode_caption(mode))
             self.fan_manual_box.setVisible(mode == "manual")
             md = int(self.cfg.get("fan", {}).get("manual_duty", 45))
             self.fan_slider.setValue(md)
-            self.fan_manual_pct.setText("%d%%" % md)
+            _set_text(self.fan_manual_pct, "%d%%" % md)
             self._syncing = False
         elif key == "fan_metrics":
             rpms = self.engine.fan_rpms or []
@@ -903,9 +911,7 @@ class DevicePage(Page):
     def _takeover(self, on):
         if self._syncing:
             return
-        self.cfg.setdefault("backlight", {})["takeover"] = bool(on)
-        self.cfg.save()
-        self.engine.runner.submit(ec.crosec_stop if on else ec.crosec_start)
+        self.engine.set_takeover(bool(on))
 
     def _tp_toggled(self, on):
         if self._syncing:
@@ -926,11 +932,13 @@ class DevicePage(Page):
             self._syncing = True
             self.bl_slider.setValue(pct)
             self.bl_toggle.setChecked(pct > 0)
-            self.takeover_toggle.setChecked(bool(self.cfg.get("backlight", {}).get("takeover", True)))
+            self.takeover_toggle.setChecked(self.engine.takeover_enabled())
             self._syncing = False
-            self.bl_big.setText("%d%%" % pct)
-            for lv, btn in self.bl_chips:
-                btn.setStyleSheet(_chip_style(abs(lv - pct) <= 2))
+            _set_text(self.bl_big, "%d%%" % pct)
+            if pct != getattr(self, "_chip_pct", None):
+                self._chip_pct = pct
+                for lv, btn in self.bl_chips:
+                    btn.setStyleSheet(_chip_style(abs(lv - pct) <= 2))
         elif key == "touchpad":
             on = bool(self.engine.touchpad_on)
             self._syncing = True
@@ -1040,7 +1048,13 @@ class SettingsPage(Page):
         self.engine.sig_state.emit("bindings")
 
     def _auto(self, on):
-        autostart.set_enabled(bool(on))
+        if self._syncing:
+            return
+        if not autostart.set_enabled(bool(on)):
+            # task + Run key both failed: show the real state again
+            self._syncing = True
+            self.auto_toggle.setChecked(not bool(on))
+            self._syncing = False
 
     def _tray(self, on):
         self.cfg.setdefault("ui", {})["close_to_tray"] = bool(on)

@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Unit checks for the debug/cleanup pass (no hardware access)."""
+import ctypes
 import json
 import os
 import shutil
@@ -13,7 +14,9 @@ sys.path.insert(0, ROOT)
 
 from croskeys import config as cfgmod
 from croskeys import ec, i18n, keys
-from croskeys.engine import Engine, Runner, action_label
+from croskeys import engine as engmod
+from croskeys.engine import (KBDLLHOOKSTRUCT, WM_KEYDOWN, WM_KEYUP, Engine, Runner,
+                             action_label)
 from croskeys.ui.pages import assign_chord
 
 fails = []
@@ -212,6 +215,14 @@ finally:
         os.environ["CROSKEYS_CROSEC_DIR"] = saved_env
     shutil.rmtree(tmp3, ignore_errors=True)
 
+# ------------------------------------------------- crosecservice watchdog ---
+own_exe = os.path.basename(sys.executable)
+check("toolhelp finds own process", os.getpid() in ec._pids_for(own_exe), own_exe)
+check("toolhelp missing process -> []", ec._pids_for("definitely_not_running_ck.exe") == [])
+check("crosec_running mirrors crosec_pids", ec.crosec_running() == bool(ec.crosec_pids()))
+if not ec.crosec_running():
+    check("crosec_stop no-op when absent", ec.crosec_stop() is True)
+
 # ------------------------------------------------------------------ engine ---
 class FakeCfg(dict):
     def __init__(self):
@@ -297,6 +308,132 @@ try:
           and "temps" not in calls, str(calls))
 finally:
     ec._run, ec._fan_count = orig_run2, orig_cnt2
+
+# capture mode: switching / cancelling notifies the old widget; key-ups pass
+cap_events = []
+eng.start_capture(lambda c: cap_events.append(("a", c)))
+eng.start_capture(lambda c: cap_events.append(("b", c)))
+check("capture switch resets previous widget", cap_events == [("a", None)], str(cap_events))
+eng.cancel_capture()
+check("capture cancel notifies widget", cap_events == [("a", None), ("b", None)]
+      and eng._capturing is False, str(cap_events))
+
+cap2 = []
+eng.start_capture(cap2.append)
+kbs = KBDLLHOOKSTRUCT(vkCode=0x41, scanCode=0x1E, flags=0, time=0, dwExtraInfo=0)
+addr = ctypes.addressof(kbs)
+r_up = eng._on_key(0, WM_KEYUP, addr)
+check("capture: key-up passes through", r_up != 1 and cap2 == [] and eng._capturing)
+r_down = eng._on_key(0, WM_KEYDOWN, addr)
+check("capture: key-down captured", r_down == 1 and len(cap2) == 1
+      and cap2[0]["vk"] == 0x41 and eng._capturing is False, str(cap2))
+r_rep = eng._on_key(0, WM_KEYDOWN, addr)
+r_rel = eng._on_key(0, WM_KEYUP, addr)
+check("capture: repeat + key-up swallowed", r_rep == 1 and r_rel == 1 and len(cap2) == 1)
+
+# takeover toggle + watchdog + EC drift restore
+tk = {"start": 0, "stop": 0, "running": True}
+orig_tk = (ec.crosec_running, ec.crosec_stop, ec.crosec_start)
+try:
+    ec.crosec_running = lambda: tk["running"]
+    ec.crosec_stop = lambda: (tk.__setitem__("stop", tk["stop"] + 1),
+                              tk.__setitem__("running", False), True)[2]
+    ec.crosec_start = lambda: (tk.__setitem__("start", tk["start"] + 1),
+                               tk.__setitem__("running", True), True)[2]
+    eng.available["ec"] = False
+    eng.cfg.setdefault("backlight", {})["takeover"] = True
+    eng.set_takeover(False)
+    time.sleep(0.15)
+    check("takeover off starts crosecservice", tk["start"] == 1 and not eng.takeover_enabled()
+          and eng.cfg["backlight"]["takeover"] is False)
+    tk["running"] = True
+    eng.set_takeover(True)
+    time.sleep(0.15)
+    check("takeover on stops crosecservice", tk["stop"] == 1 and eng.takeover_enabled()
+          and tk["running"] is False)
+    # watchdog: service reappears (e.g. Startup folder at logon) -> killed
+    tk["running"] = True
+    eng._last_crosec_chk = 0.0
+    eng._hook_thread = type("T", (), {"is_alive": staticmethod(lambda: True)})()
+    orig_lock_state, orig_read_cap = engmod.session.lock_state, eng._read_capslock
+    engmod.session.lock_state = lambda: None
+    eng._read_capslock = lambda: False
+    try:
+        eng._watch_hook()
+    finally:
+        engmod.session.lock_state = orig_lock_state
+        eng._read_capslock = orig_read_cap
+    check("watchdog stops reappeared crosecservice", tk["stop"] == 2 and tk["running"] is False)
+    # watchdog disabled when takeover is off
+    tk["running"] = True
+    eng.cfg["backlight"]["takeover"] = False
+    eng._last_crosec_chk = 0.0
+    orig_lock_state, orig_read_cap = engmod.session.lock_state, eng._read_capslock
+    engmod.session.lock_state = lambda: None
+    eng._read_capslock = lambda: False
+    try:
+        eng._watch_hook()
+    finally:
+        engmod.session.lock_state = orig_lock_state
+        eng._read_capslock = orig_read_cap
+    check("watchdog idle when takeover off", tk["stop"] == 2 and tk["running"] is True)
+    eng._hook_thread = None
+    eng.cfg["backlight"]["takeover"] = True
+finally:
+    ec.crosec_running, ec.crosec_stop, ec.crosec_start = orig_tk
+
+# EC drift restore when takeover is on
+bl = {"duty": 65535, "sets": []}
+orig_run3 = ec._run
+
+
+def fake_run3(*args, **kw):
+    if args[0] == "pwmgetduty":
+        return (0, "Current PWM duty: %d" % bl["duty"])
+    if args[0] == "pwmsetduty":
+        bl["sets"].append(int(args[2]))
+        bl["duty"] = int(args[2])
+        return (0, "PWM set.")
+    return (0, "")
+
+
+try:
+    ec._run = fake_run3
+    ec.reset_breaker()
+    eng.available["ec"] = True
+    eng._bl_target = 13107
+    eng.kb_duty = 65535
+    eng._restore_backlight_target()
+    check("drift restore writes target", bl["sets"] == [13107] and eng.kb_duty == 13107
+          and bl["duty"] == 13107, str(bl))
+    bl["sets"].clear()
+    bl["duty"] = 13107
+    eng._restore_backlight_target()
+    check("drift restore no-op when equal", bl["sets"] == [])
+    # poll path enforces the target too
+    bl["duty"] = 0
+    calls.clear()
+    orig_run2, orig_cnt2 = ec._run, ec._fan_count
+
+    def fake_run4(*args, **kw):
+        if args[0] == "pwmgetduty" and args[1] == "kb":
+            return (0, "Current PWM duty: %d" % bl["duty"])
+        if args[0] == "pwmsetduty":
+            bl["sets"].append(int(args[2]))
+            bl["duty"] = int(args[2])
+            return (0, "PWM set.")
+        return fake_run2(*args, **kw)
+
+    ec._run = fake_run4
+    ec._fan_count = 2
+    eng._locked = False
+    eng._poll_fans()
+    check("poll restores drifted backlight", bl["sets"] == [13107] and eng.kb_duty == 13107,
+          str(bl))
+    ec._run, ec._fan_count = orig_run2, orig_cnt2
+finally:
+    ec._run = orig_run3
+    ec.reset_breaker()
 
 eng.runner.stop()
 eng.fast.stop()

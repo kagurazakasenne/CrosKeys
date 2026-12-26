@@ -161,6 +161,8 @@ class MainWindow(QMainWindow):
 
     def reload_ui(self, page_key=None):
         key = page_key or self._current
+        # a pending key recording belongs to the old widgets; drop it first
+        self.engine.cancel_capture()
         ui = self.cfg.get("ui", {})
         theme.apply(ui.get("theme", "light"))
         i18n.set_lang(ui.get("language", i18n.DEFAULT_LANG))

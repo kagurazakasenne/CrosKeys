@@ -92,7 +92,7 @@ class Config(dict):
                 os.makedirs(APP_DIR, exist_ok=True)
                 tmp = CONFIG_PATH + ".tmp"
                 with open(tmp, "w", encoding="utf-8") as f:
-                    json.dump(dict(self), f, ensure_ascii=False, indent=2)
+                    json.dump(copy.deepcopy(dict(self)), f, ensure_ascii=False, indent=2)
                 os.replace(tmp, CONFIG_PATH)
             except Exception:  # noqa: BLE001
                 pass

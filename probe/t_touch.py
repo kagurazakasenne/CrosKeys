@@ -50,6 +50,7 @@ def main():
     cfg = FakeCfg(copy.deepcopy(defaults()))
     cfg["ui"]["theme"] = "light"
     engine = Engine(cfg)
+    engine.available["ec"] = False     # pure UI test: never touch real EC hardware
     win = MainWindow(engine, cfg, app)
     win.resize(1140, 760)
     win.show()

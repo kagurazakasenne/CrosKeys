@@ -16,6 +16,8 @@ install needs no separate CoolStar crosec installation: ectool is looked up in
 $CROSKEYS_CROSEC_DIR, then C:\\Program Files\\crosec, then the bundled copy,
 which is unpacked once to %LOCALAPPDATA%\\CrosKeys\\crosec.
 """
+import ctypes
+import ctypes.wintypes as wt
 import hashlib
 import os
 import re
@@ -199,23 +201,95 @@ def _run(*args, timeout=4, attempts=1, force=False):
 # --------------------------------------------- CoolStar auto-backlight daemon ---
 # crosecservice.exe fades the keyboard backlight to 100% on every key press and
 # fades it out when idle, overriding any level we set through the EC.  CrosKeys
-# stops it while it manages the backlight itself and starts it again on exit.
+# stops it while it manages the backlight itself, keeps it stopped (Windows
+# re-launches it from the Startup folder at logon, which used to race with the
+# first kill), and starts it again on exit.
 CROSEC_SERVICE = "C:\\Program Files\\crosec\\crosecservice.exe"
+CROSEC_EXE = "crosecservice.exe"
+
+# ---- fast process enumeration (ctypes, no tasklist child per check) ----------
+TH32CS_SNAPPROCESS = 0x00000002
+PROCESS_TERMINATE = 0x0001
+_INVALID_HANDLE = ctypes.c_void_p(-1).value
+
+
+class _PROCESSENTRY32W(ctypes.Structure):
+    _fields_ = [("dwSize", wt.DWORD),
+                ("cntUsage", wt.DWORD),
+                ("th32ProcessID", wt.DWORD),
+                ("th32DefaultHeapID", ctypes.c_size_t),
+                ("th32ModuleID", wt.DWORD),
+                ("cntThreads", wt.DWORD),
+                ("th32ParentProcessID", wt.DWORD),
+                ("pcPriClassBase", ctypes.c_long),
+                ("dwFlags", wt.DWORD),
+                ("szExeFile", ctypes.c_wchar * 260)]
+
+
+_k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+_k32.CreateToolhelp32Snapshot.argtypes = [wt.DWORD, wt.DWORD]
+_k32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+_k32.Process32FirstW.argtypes = [ctypes.c_void_p, ctypes.POINTER(_PROCESSENTRY32W)]
+_k32.Process32FirstW.restype = wt.BOOL
+_k32.Process32NextW.argtypes = [ctypes.c_void_p, ctypes.POINTER(_PROCESSENTRY32W)]
+_k32.Process32NextW.restype = wt.BOOL
+_k32.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
+_k32.OpenProcess.restype = ctypes.c_void_p
+_k32.TerminateProcess.argtypes = [ctypes.c_void_p, wt.UINT]
+_k32.TerminateProcess.restype = wt.BOOL
+_k32.CloseHandle.argtypes = [ctypes.c_void_p]
+_k32.CloseHandle.restype = wt.BOOL
+
+
+def _pids_for(exe_name):
+    """PIDs of running processes with this image name (case-insensitive)."""
+    want = exe_name.lower()
+    pids = []
+    snap = _k32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+    if not snap or snap == _INVALID_HANDLE:
+        return pids
+    try:
+        ent = _PROCESSENTRY32W()
+        ent.dwSize = ctypes.sizeof(ent)
+        ok = _k32.Process32FirstW(snap, ctypes.byref(ent))
+        while ok:
+            if ent.szExeFile.lower() == want:
+                pids.append(int(ent.th32ProcessID))
+            ok = _k32.Process32NextW(snap, ctypes.byref(ent))
+    finally:
+        _k32.CloseHandle(snap)
+    return pids
+
+
+def crosec_pids():
+    return _pids_for(CROSEC_EXE)
 
 
 def crosec_running():
-    try:
-        r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq crosecservice.exe", "/NH"],
-                           capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           stdin=subprocess.DEVNULL, timeout=4, creationflags=CREATE_NO_WINDOW)
-        return "crosecservice.exe" in (r.stdout or "").lower()
-    except Exception:  # noqa: BLE001
-        return False
+    return bool(crosec_pids())
 
 
 def crosec_stop():
+    """Terminate every crosecservice.exe instance -> True when none is left."""
+    pids = crosec_pids()
+    if not pids:
+        return True
+    for pid in pids:
+        h = _k32.OpenProcess(PROCESS_TERMINATE, False, pid)
+        if not h:
+            continue
+        try:
+            _k32.TerminateProcess(h, 1)
+        finally:
+            _k32.CloseHandle(h)
+    deadline = time.monotonic() + 1.0
+    while crosec_pids() and time.monotonic() < deadline:
+        time.sleep(0.03)
+    if not crosec_pids():
+        return True
+    # fallback for a process OpenProcess could not touch
     try:
-        subprocess.run(["taskkill", "/IM", "crosecservice.exe", "/F"],
+        subprocess.run(["taskkill", "/IM", CROSEC_EXE, "/F"],
                        capture_output=True, stdin=subprocess.DEVNULL,
                        timeout=5, creationflags=CREATE_NO_WINDOW)
     except Exception:  # noqa: BLE001
