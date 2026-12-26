@@ -31,15 +31,15 @@ CrosKeys 是一个单文件常驻小工具（Apple 风格界面，PySide6 实现
 
 | 文件 | 说明 |
 |---|---|
-| `CrosKeys.exe` | 单文件程序（47,268,433 字节，约 45 MB，已内置 Python 3.13 运行时、PySide6 等全部依赖、VC++ 运行库，以及 CoolStar crosec 2.0.7 的 `ectool.exe` / `crosecservice.exe` / 7 个签名驱动包；目标机无需安装 Python、ectool 或 VC++ 运行库；清单为 `requireAdministrator`，启动会弹一次 UAC） |
-| `install.ps1` | 安装脚本（需管理员）：复制到 `%LOCALAPPDATA%\Programs\CrosKeys`、建开始菜单快捷方式、注册登录计划任务（最高权限、免 UAC 自启）、清理旧自启项与旧背光守护、启动 |
+| `CrosKeys.exe` | 单文件程序（47,267,377 字节，约 45 MB，已内置 Python 3.13 运行时、PySide6 等全部依赖、VC++ 运行库，以及 CoolStar crosec 2.0.7 的 `ectool.exe` / `crosecservice.exe` / 7 个签名驱动包；目标机无需安装 Python、ectool 或 VC++ 运行库；清单为 `requireAdministrator`，启动会弹一次 UAC） |
+| `install.ps1` | 安装脚本（需管理员）：复制到 `C:\Program Files\CrosKeys`（并清理旧版 `%LOCALAPPDATA%\Programs\CrosKeys`）、建开始菜单快捷方式、注册登录计划任务（最高权限、免 UAC 自启）、清理旧自启项与旧背光守护、启动 |
 | `使用说明.md` | 本文件 |
 | `源代码\` | 完整 Python 源码（与工作区 `croskeys\` 同步）与 `probe\` 实测脚本 |
 
 安装后本机位置：
 
 ```
-程序        %LOCALAPPDATA%\Programs\CrosKeys\CrosKeys.exe
+程序        C:\Program Files\CrosKeys\CrosKeys.exe
 配置        %APPDATA%\CrosKeys\config.json
 运行日志    %APPDATA%\CrosKeys\app.log
 内置工具缓存 %LOCALAPPDATA%\CrosKeys\crosec\        （仅系统未安装 crosec 时使用）
@@ -59,7 +59,7 @@ CrosKeys 是一个单文件常驻小工具（Apple 风格界面，PySide6 实现
 ### 安装
 
 1. 右键 `install.ps1` →「使用 PowerShell 运行」（或在管理员 PowerShell 中 `powershell -ExecutionPolicy Bypass -File .\install.ps1`）。
-2. 或者直接双击 `CrosKeys.exe`（同意 UAC），在「关于」页打开「开机自动启动」——程序会自动把 exe 复制到 `%LOCALAPPDATA%\Programs\CrosKeys` 并注册计划任务。
+2. 或者直接双击 `CrosKeys.exe`（同意 UAC），在「关于」页打开「开机自动启动」——程序会自动把 exe 复制到 `C:\Program Files\CrosKeys` 并注册计划任务（Program Files 不可写时退回 `%LOCALAPPDATA%\Programs\CrosKeys`）。
 
 依赖：Windows 11（CoolStar 触摸板 / 音频等基础驱动就绪）。运行所需环境已全部内置在 exe 里，**不需要**另装 Python、PySide6、VC++ 运行库或 ectool；系统已有 `C:\Program Files\crosec\` 时优先使用系统版本，否则自动解压内置副本到 `%LOCALAPPDATA%\CrosKeys\crosec\`；`crosecbus.sys` 不存在而 `ACPI\GOOG0004` 设备存在时，首次启动会自动用内置驱动包安装（`pnputil /add-driver … /install`）。
 
@@ -72,7 +72,8 @@ CrosKeys 是一个单文件常驻小工具（Apple 风格界面，PySide6 实现
 # 2. 删除自启任务与文件（管理员 PowerShell）
 Unregister-ScheduledTask -TaskName 'CrosKeys' -Confirm:$false
 Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'CrosKeys' -ErrorAction SilentlyContinue
-Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Programs\CrosKeys"
+Remove-Item -Recurse -Force "$env:ProgramFiles\CrosKeys"
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Programs\CrosKeys" -ErrorAction SilentlyContinue
 Remove-Item -Recurse -Force "$env:LOCALAPPDATA\CrosKeys" -ErrorAction SilentlyContinue
 Remove-Item "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\CrosKeys.lnk"
 Remove-Item -Recurse -Force "$env:APPDATA\CrosKeys"
@@ -311,7 +312,7 @@ CrosKeys.exe (PyInstaller onefile, windowed, requireAdministrator)
  ├─ audio.py       Core Audio（pycaw）：扬声器音量/静音 + 麦克风采集端点静音
  ├─ keymap.py      15 键顶排 + 全局快捷键默认表（7 个热键项，默认 22 条绑定）+ RETIRED_HOTKEYS
  ├─ config.py      JSON 配置（%APPDATA%\CrosKeys\config.json，utf-8-sig 读取，version 4 迁移、绑定补齐、写锁串行化）
- ├─ autostart.py   登录计划任务（最高权限，免 UAC）自启；失败回退 HKCU Run；冻结时自复制到 %LOCALAPPDATA%\Programs\CrosKeys
+ ├─ autostart.py   登录计划任务（最高权限，免 UAC）自启；失败回退 HKCU Run；冻结时自复制到 C:\Program Files\CrosKeys（不可写时退回 %LOCALAPPDATA%\Programs\CrosKeys）
  └─ diag.py        --diag / --diag-app 诊断模式（写 %APPDATA%\CrosKeys\diag*.log）
 ```
 
@@ -367,7 +368,7 @@ CrosKeys.exe (PyInstaller onefile, windowed, requireAdministrator)
 | 配置迁移 | 旧版 config 载入后 `version` 升为 3，补齐 `ui.theme=light`、`ui.language=zh`、`touchpad.enabled=true`，22 条绑定，9 个退役绑定已移除 |
 | 截图核对 | `probe\shot.py [输出目录] [light\|dark] [zh\|en\|ru]` 输出 `{page}_{theme}_{lang}.png`（control / keyboard / device / settings / about），已逐张核对中文亮色、中文暗色、英文亮色、俄文暗色，无溢出/截断 |
 | install.ps1 | 在管理员 PowerShell 下完整跑通：复制、快捷方式、注册计划任务（登录延迟 3s / Highest / Interactive / `--minimized`）、清理旧 Run 值、启动 |
-| 安装一致性 | 备份目录 `CrosKeys.exe` 与 `%LOCALAPPDATA%\Programs\CrosKeys\CrosKeys.exe` SHA-256 均为 `6521EC4F…D14E1`（v1.6），47,268,433 字节，计划任务 `\CrosKeys` Running；启动日志 `ec: tool=C:\Program Files\crosec\ectool.exe`（系统版本优先） |
+| 安装一致性 | 备份目录 `CrosKeys.exe` 与 `C:\Program Files\CrosKeys\CrosKeys.exe` SHA-256 均为 `D3DE0395…36162`（v1.6），47,267,377 字节，计划任务 `\CrosKeys` Running；启动日志 `ec: tool=C:\Program Files\crosec\ectool.exe`（系统版本优先） |
 | 亮度步进设置（v1.3） | 设置页「通用」卡片显示「亮度步进」分段（1% / 2% / 5% / 10%，默认 5%），截图核对对齐正常；配置迁移后 `version=4`、`brightness.step=5`，既有 `ui.theme=dark`、22 条绑定与充电设置保持不变 |
 | 设备提示横幅 | 控制中心顶部与关于页均显示琥珀色「仅适用于 Redrix 设备」横幅，中文亮色、俄文暗色截图核对无溢出/截断；仅文字提示，无安装或启动限制 |
 | 开机自启 | 计划任务 `\CrosKeys`，`HKCU\...\Run\CrosKeys` 已删除（单入口） |
@@ -557,7 +558,7 @@ PyInstaller 把这些文件打进 onefile exe 的 `crosec\` 目录。运行时�
 
 实测定位：
 
-1. 系统里存在 `C:/ProgramData/Microsoft/Windows/Start Menu\Programs\Startup\crosecservice.lnk`（CoolStar crosec 安装包创建），每次登录由资源管理器启动原厂背光服务 `crosecservice.exe`。
+1. 系统里存在 `C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Startup\crosecservice.lnk`（CoolStar crosec 安装包创建），每次登录由资源管理器启动原厂背光服务 `crosecservice.exe`。
 2. CrosKeys 的计划任务在登录后 3 秒启动；onefile 首次解压需要时间，接管逻辑只在 `start()` 里停用一次 `crosecservice`。日志显示 `takeover backlight: stopped crosecservice=True` 的同一秒，`crosecservice.exe` 又被启动项拉起（父进程 explorer.exe），之后整个会话一直存活。
 3. 该服务监听键盘 HID 设备，任意按键会把 EC 背光 PWM 淡入到 100%，闲置约 4 秒后淡出。实测：服务存活时按一下 F15，`pwmgetduty kb` 从 0 → 65535 → 约 4 秒后回 0；结束 `crosecservice.exe` 后再按 F15，占空比保持 0。这就是「设置关闭后过一段时间（下次打字时）又亮」的原因。
 4. 另外，若其它进程或固件改动了 EC 占空比，v1.5 的轮询只会把新值读进界面，不会恢复用户设定值。
@@ -603,6 +604,16 @@ PyInstaller 把这些文件打进 onefile exe 的 `crosec\` 目录。运行时�
 | 实机守护验证 | 安装 v1.6 后启动，`crosecservice` 未运行；手动拉起 `crosecservice.exe` 并在 0.3 秒后按 F15：1 秒内被守护结束，`pwmgetduty kb` 始终保持目标值 6554；外部把占空比改为 0 后 2.5 秒内自动恢复到 6554；日志记录 `reappeared (watchdog)` 与 `EC duty 0 != target 6554, restored` |
 | 截图 | 重新渲染 15 张（zh / en 亮色、ru 暗色），关于页与侧边栏显示 1.6，接管说明文案完整显示 |
 | i18n / 静态审计 | 213 个键 × 三语一致；无未用导入 |
-| 安装 | `install.ps1` 安装成功，安装目录与备份均为 `6521EC4F…D14E1`（47,268,433 字节）；计划任务 `\CrosKeys` Running；停止后重新通过计划任务启动，日志 `takeover backlight: stopped crosecservice=True` |
+| 安装 | `install.ps1` 安装成功，安装目录（`C:\Program Files\CrosKeys`）与备份均为 `D3DE0395…36162`（47,267,377 字节）；计划任务 `\CrosKeys` Running；停止后重新通过计划任务启动，日志 `takeover backlight: stopped crosecservice=True` |
 
-**v1.6 构建**：`CrosKeys.exe` 47,268,433 字节，SHA-256 `6521ec4fe855e97bb0db0138a746b29def34551c909375d5f5d70b269d4d14e1`；`CrosKeys-v1.6.zip` 见 Release 说明中的哈希。
+**v1.6 构建**：`CrosKeys.exe` 47,267,377 字节，SHA-256 `d3de03950380bc35e9215bfccba59768451175edab657dc1178e25e77ec36162`；`CrosKeys-v1.6.zip` 见 Release 说明中的哈希。
+
+### 18.6 安装位置调整（Program Files）
+
+| 改动 | 说明 |
+|---|---|
+| `install.ps1` | 安装目录由 `%LOCALAPPDATA%\Programs\CrosKeys` 改为 `C:\Program Files\CrosKeys`，安装时自动删除旧的用户目录副本；开始菜单快捷方式与计划任务均指向新路径 |
+| `autostart.py` | 「开机自动启动」的自复制目标改为 `C:\Program Files\CrosKeys`（已在该目录运行时不再复制，也不会把任务改回用户目录）；Program Files 不可写时回退 `%LOCALAPPDATA%\Programs\CrosKeys` |
+| 重复实例静默退出 | 以 `--minimized`（计划任务）启动且已有实例在运行时直接退出，不再弹出模态提示框（原先会在后台残留一个等待点击的重复进程） |
+
+验证：`t_unit.py` 新增 autostart 候选目录顺序、已安装不复制、复制到 Program Files、不可写时回退用户目录四项检查，全部 PASS；`install.ps1` 安装后进程、计划任务操作与快捷方式均为 `C:\Program Files\CrosKeys\CrosKeys.exe`，旧 `%LOCALAPPDATA%\Programs\CrosKeys` 已删除，安装文件哈希 `D3DE0395…36162` 与备份一致。

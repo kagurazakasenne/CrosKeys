@@ -51,7 +51,7 @@ Everything CrosKeys needs is packed into the exe: the Python runtime, PySide6 an
    powershell -ExecutionPolicy Bypass -File .\install.ps1
    ```
 
-   The script copies the app to `%LOCALAPPDATA%\Programs\CrosKeys`, creates a Start Menu shortcut, registers a logon scheduled task and launches it.
+   The script copies the app to `C:\Program Files\CrosKeys` (an older `%LOCALAPPDATA%\Programs\CrosKeys` copy is removed automatically), creates a Start Menu shortcut, registers a logon scheduled task and launches it.
 3. Alternatively, just double-click `CrosKeys.exe` (one UAC prompt; admin rights are needed for the touchpad switch).
 4. The app lives in the system tray: double-click the icon to open the panel. Closing the window only hides it; use the tray menu to quit.
 
@@ -83,7 +83,7 @@ Other defaults: `Ctrl+Backspace` = Delete, `Ctrl+Alt+C` = CapsLock toggle, `Ctrl
 
 | Item | Path |
 |---|---|
-| Program | `%LOCALAPPDATA%\Programs\CrosKeys\CrosKeys.exe` |
+| Program | `C:\Program Files\CrosKeys\CrosKeys.exe` |
 | Config | `%APPDATA%\CrosKeys\config.json` |
 | Log | `%APPDATA%\CrosKeys\app.log` |
 | Bundled tool cache | `%LOCALAPPDATA%\CrosKeys\crosec\` (ectool / crosecservice, used only when crosec is not installed system-wide) |

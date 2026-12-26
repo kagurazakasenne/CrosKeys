@@ -51,7 +51,7 @@ CrosKeys 已经把运行所需的一切打进 exe：Python 运行时、PySide6 �
    powershell -ExecutionPolicy Bypass -File .\install.ps1
    ```
 
-   脚本会把程序装到 `%LOCALAPPDATA%\Programs\CrosKeys`、创建开始菜单快捷方式、注册登录计划任务并立即启动。
+   脚本会把程序装到 `C:\Program Files\CrosKeys`（旧版 `%LOCALAPPDATA%\Programs\CrosKeys` 会被自动清理）、创建开始菜单快捷方式、注册登录计划任务并立即启动。
 3. 不想装成自启也可以直接双击 `CrosKeys.exe`（会弹一次 UAC，触摸板开关需要管理员权限）。
 4. 运行后看右下角托盘图标，双击打开控制面板；关闭窗口只是最小化到托盘，右键托盘图标可退出。
 
@@ -83,7 +83,7 @@ CrosKeys 已经把运行所需的一切打进 exe：Python 运行时、PySide6 �
 
 | 内容 | 路径 |
 |---|---|
-| 程序 | `%LOCALAPPDATA%\Programs\CrosKeys\CrosKeys.exe` |
+| 程序 | `C:\Program Files\CrosKeys\CrosKeys.exe` |
 | 配置 | `%APPDATA%\CrosKeys\config.json` |
 | 运行日志 | `%APPDATA%\CrosKeys\app.log` |
 | 内置工具缓存 | `%LOCALAPPDATA%\CrosKeys\crosec\`（ectool / crosecservice，仅系统未安装 crosec 时使用） |

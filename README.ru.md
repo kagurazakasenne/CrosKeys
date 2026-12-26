@@ -51,7 +51,7 @@
    powershell -ExecutionPolicy Bypass -File .\install.ps1
    ```
 
-   Скрипт установит программу в `%LOCALAPPDATA%\Programs\CrosKeys`, создаст ярлык в меню «Пуск», зарегистрирует задачу входа в систему и запустит CrosKeys.
+   Скрипт установит программу в `C:\Program Files\CrosKeys` (старая копия в `%LOCALAPPDATA%\Programs\CrosKeys` удаляется автоматически), создаст ярлык в меню «Пуск», зарегистрирует задачу входа в систему и запустит CrosKeys.
 3. Можно обойтись без установки: запустите `CrosKeys.exe` вручную (появится один запрос UAC; права администратора нужны для переключателя тачпада).
 4. Программа работает в системном трее: двойной щелчок по значку открывает окно. Закрытие окна лишь сворачивает его; выход — через меню значка.
 
@@ -83,7 +83,7 @@
 
 | Что | Путь |
 |---|---|
-| Программа | `%LOCALAPPDATA%\Programs\CrosKeys\CrosKeys.exe` |
+| Программа | `C:\Program Files\CrosKeys\CrosKeys.exe` |
 | Настройки | `%APPDATA%\CrosKeys\config.json` |
 | Журнал | `%APPDATA%\CrosKeys\app.log` |
 | Кэш встроенных утилит | `%LOCALAPPDATA%\CrosKeys\crosec\` (ectool / crosecservice, используется только если crosec не установлен в системе) |

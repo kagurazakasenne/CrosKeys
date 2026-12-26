@@ -14,8 +14,9 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 $src = Join-Path $PSScriptRoot 'CrosKeys.exe'
 if (-not (Test-Path $src)) { throw '找不到 CrosKeys.exe，请把本脚本和 CrosKeys.exe 放在同一文件夹。' }
 
-$dir = Join-Path $env:LOCALAPPDATA 'Programs\CrosKeys'
+$dir = Join-Path $env:ProgramFiles 'CrosKeys'
 $dst = Join-Path $dir 'CrosKeys.exe'
+$oldDir = Join-Path $env:LOCALAPPDATA 'Programs\CrosKeys'
 $user = "$env:USERDOMAIN\$env:USERNAME"
 
 Write-Host '正在安装 CrosKeys ...'
@@ -25,6 +26,11 @@ New-Item -ItemType Directory -Force -Path $dir | Out-Null
 Get-Process CrosKeys -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Milliseconds 800
 Copy-Item $src $dst -Force
+
+# 清理旧版本的用户目录安装（%LOCALAPPDATA%\Programs\CrosKeys）
+if ((Test-Path $oldDir) -and ($oldDir -ne $dir)) {
+    Remove-Item -Recurse -Force $oldDir -ErrorAction SilentlyContinue
+}
 
 # 开始菜单快捷方式
 $lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\CrosKeys.lnk'
