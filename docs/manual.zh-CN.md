@@ -6,7 +6,7 @@
 > 该提示同样显示在程序界面的「**控制中心**」页顶部横幅与「**关于**」页中（中 / 英 / 俄三语），安装与启动不做任何机型校验或限制。
 >
 > 运行环境：上述 Redrix 设备安装 Windows 11（CoolStar 触摸板 / 音频等基础驱动就绪）。**无需另装 Python 或 ectool**——Python 运行时、PySide6 等依赖、VC++ 运行库、CoolStar `ectool.exe` / `crosecservice.exe` 与 7 个签名 crosec 驱动包都已内置在 `CrosKeys.exe` 中，缺少 crosec 驱动时首次启动会自动安装
-> 版本：**1.6**（2026-12-26）　作者：WorkBuddy AI
+> 版本：**1.7**（2026-12-28）　作者：WorkBuddy AI
 
 CrosKeys 是一个单文件常驻小工具（Apple 风格界面，PySide6 实现），用来解决 **Chromebook 标准键盘（15 键顶排）与 Windows 标准键盘之间的冲突**，并把手动控制能力补上：
 
@@ -23,6 +23,7 @@ CrosKeys 是一个单文件常驻小工具（Apple 风格界面，PySide6 实现
 - **v1.4 新增**：触摸屏适配——页面支持手指惯性滑动（QScroller），滑块可直接用手指拖动且不触发翻页，全部按钮 / 开关 / 分段控件 / 菜单放大到适合手指点击的尺寸，动作下拉菜单按类别拆成 7 个子菜单（详见第十六节）
 - **v1.5 新增**：① 滚动流畅度——去掉每张卡片上的软件阴影（2x DPI 下每帧 60–85 ms 的卡顿元凶）并缓存字体，整窗重绘由约 15 fps 提升到约 95 fps，惯性滚动稳定 60 帧；② 开箱即用——内置 CoolStar crosec 2.0.7 的 `ectool.exe`、`crosecservice.exe` 与 7 个签名驱动包，系统没有 crosec 时自动解压到用户目录、缺少驱动时自动安装，全新 Windows 无需安装 Python、ectool 或其他环境
 - **v1.6 新增**：修复背光「设好又自己亮」——原厂 `crosecservice.exe` 被登录启动项（`ProgramData\...\Startup\crosecservice.lnk`）在登录时重新拉起，与首次停用形成竞态；改为后台每秒守护（Toolhelp32 枚举 + `TerminateProcess`，不再派生子进程），发现即停用并恢复用户设定亮度；同时修复录制按键切换目标/主题切换后旧控件卡住、录制后自动重复误触发、风扇模式切换阻塞 UI、开机自启失败不回弹等缺陷，并做了一轮效率优化（详见第十八节）
+- **v1.7 新增**：① **重新插拔充电器后保留充电设置**——EC 在每次插入适配器时会把 `chargecontrol` 复位为 `normal`，现在轮询会识别并立即写回你设定的模式（关闭充电则恢复为 `idle`，日志 `power: charge mode was normal, restored idle`）；② **后台资源优化**——窗口隐藏到托盘时轮询降频（5 秒一次，只查背光占空比与电池/充电模式），窗口显示时 2.5 秒一次；四个非首页页面首次进入时才创建；亮度目标写入配置，重启后不会因 EC 瞬时读 0 被清零（详见第十九节）
 - 所有动作都可在界面里**重新录制按键**
 
 ---
@@ -31,7 +32,7 @@ CrosKeys 是一个单文件常驻小工具（Apple 风格界面，PySide6 实现
 
 | 文件 | 说明 |
 |---|---|
-| `CrosKeys.exe` | 单文件程序（47,267,377 字节，约 45 MB，已内置 Python 3.13 运行时、PySide6 等全部依赖、VC++ 运行库，以及 CoolStar crosec 2.0.7 的 `ectool.exe` / `crosecservice.exe` / 7 个签名驱动包；目标机无需安装 Python、ectool 或 VC++ 运行库；清单为 `requireAdministrator`，启动会弹一次 UAC） |
+| `CrosKeys.exe` | 单文件程序（47,272,198 字节，约 45 MB，已内置 Python 3.13 运行时、PySide6 等全部依赖、VC++ 运行库，以及 CoolStar crosec 2.0.7 的 `ectool.exe` / `crosecservice.exe` / 7 个签名驱动包；目标机无需安装 Python、ectool 或 VC++ 运行库；清单为 `requireAdministrator`，启动会弹一次 UAC） |
 | `install.ps1` | 安装脚本（需管理员）：复制到 `C:\Program Files\CrosKeys`（并清理旧版 `%LOCALAPPDATA%\Programs\CrosKeys`）、建开始菜单快捷方式、注册登录计划任务（最高权限、免 UAC 自启）、清理旧自启项与旧背光守护、启动 |
 | `使用说明.md` | 本文件 |
 | `源代码\` | 完整 Python 源码（与工作区 `croskeys\` 同步）与 `probe\` 实测脚本 |
@@ -86,7 +87,7 @@ Remove-Item -Recurse -Force "$env:APPDATA\CrosKeys"
 
 ## 三、界面（v1.2：5 个页面）
 
-左侧 228px 侧边栏 + 系统托盘（关闭窗口最小化到托盘，双击图标打开），侧边栏底部显示版本号 `v1.6`。
+左侧 228px 侧边栏 + 系统托盘（关闭窗口最小化到托盘，双击图标打开），侧边栏底部显示版本号 `v1.7`。
 
 | 页面 | 图标 | 功能 |
 |---|---|---|
@@ -94,7 +95,7 @@ Remove-Item -Recurse -Force "$env:APPDATA\CrosKeys"
 | **键盘映射** | 键盘 | 顶部说明卡（解释本页作用：把 Chromebook 顶排按键适配为 Windows 键位布局）；顶排 15 键逐行映射（`录制按键` 重新绑定物理键、右侧下拉选择动作、当前扫描码/输出提示）；**功能键模式快捷键行**（多媒体键 ⇄ F1–F12，与顶排功能键放在一起）；Delete 键（Ctrl+退格）录制；**大小写锁定**（开关 + 当前状态 + 快捷键录制，v1.2 从设备页移入）；「恢复默认」按钮 |
 | **设备控制** | 滑块 | ① **键盘背光**：开关、大号百分比、滑块、档位按钮、`接管背光（停用原厂自动背光）` 开关、背光循环快捷键录制　② **触摸板**：开关 + 当前状态 + 快捷键录制　③ **电池充电**：开关 + 电量百分比 + 当前充电状态 + 模式说明 |
 | **设置** | 齿轮 | ① 外观：主题（亮色 / 暗色）、语言（中文 / English / Русский），选择后界面立即重建　② 通用：开机自动启动、关闭到托盘、**亮度步进（1% / 2% / 5% / 10%）**、打开面板快捷键录制 |
-| **关于** | 信息 | 版本 1.6、**「仅适用于 Redrix 设备」提示横幅**、依赖状态检测（EC / 钩子 / WMI 亮度 / Core Audio）、配置路径、退出按钮 |
+| **关于** | 信息 | 版本 1.7、**「仅适用于 Redrix 设备」提示横幅**、依赖状态检测（EC / 钩子 / WMI 亮度 / Core Audio）、配置路径、退出按钮 |
 
 **v1.2 菜单调整说明**（相对 v1.1）：
 
@@ -187,8 +188,9 @@ v1.2 起，`hk_volume_up/down/mute`、`hk_brightness_up/down`、`hk_play_pause`�
 ### 6.3 电池充电
 
 - 直接控制 EC 的充电模式：`ectool chargecontrol normal`（允许充电）/ `ectool chargecontrol idle`（停止充电，插电时由适配器直接供电，不向电池充电）。
-- 设备控制页显示：开关、电池电量百分比、当前状态（`正在充电 / 允许充电 / 已停止充电 / 强制放电`）、模式说明。电量与状态每 2.5 秒从 `ectool battery` 刷新。
+- 设备控制页显示：开关、电池电量百分比、当前状态（`正在充电 / 允许充电 / 已停止充电 / 强制放电`）、模式说明。电量与状态每 5 秒从 `ectool battery` 刷新（窗口显示时每 2 次轮询读一次，隐藏到托盘时每 5 秒一次）。
 - **无快捷键**（按要求）；**可持久化**：开关状态写入 `config.json` 的 `power.charge_enabled`，CrosKeys 每次启动/解锁后都会读取并把 EC 设成对应模式（`apply_saved_power`，日志 `power: re-applied charge_enabled=... ok=... mode=...`）。EC 本身掉电不保留该模式，所以由程序在登录后自动恢复。
+- **重新插拔充电器后自动恢复（v1.7）**：EC 在每次插入适配器时会把 `chargecontrol` 复位为 `normal`，导致「关闭充电」失效。现在轮询每次都会读取当前充电模式并与期望值比对（`charge_enabled=false` 期望 `idle`，`true` 期望 `normal`），不一致就立即写回并回读确认，日志 `power: charge mode was normal, restored idle ok=True mode=idle`；适配器插拔（AC 状态变化）时还会强制立即检查一次，不必等下一轮。用户主动切换开关时置忙标志 `_charge_busy`，避免守护与手动操作互相覆盖。
 - 如果某次没有运行 CrosKeys，可手动执行：`"C:\Program Files\crosec\ectool.exe" chargecontrol normal|idle`。
 
 ---
@@ -286,7 +288,7 @@ v1.2 起，`hk_volume_up/down/mute`、`hk_brightness_up/down`、`hk_play_pause`�
 {
   "version": 4,
   "ui": { "theme": "light", "language": "zh" },
-  "backlight": { "levels": [0, 20, 40, 60, 80, 100], "last": 40, "takeover": true },
+  "backlight": { "levels": [0, 20, 40, 60, 80, 100], "last": 40, "target": 40, "takeover": true },
   "brightness": { "step": 5 },
   "fan": { "mode": "auto", "manual_duty": 45, "presets": { "quiet": 25, "balanced": 40, "performance": 85 } },
   "power": { "charge_enabled": true },
@@ -294,6 +296,8 @@ v1.2 起，`hk_volume_up/down/mute`、`hk_brightness_up/down`、`hk_play_pause`�
   "bindings": [ "... 共 22 条：顶排 15 键 + hk_delete / hk_cycle_backlight / hk_fan_cycle / hk_capslock / hk_touchpad / hk_function_toggle / hk_open_panel ..." ]
 }
 ```
+
+> `backlight.target`（v1.7 新增）记录用户**期望的亮度百分比**（0–100，关闭为 0；从未设置过为 `null`），接管开启时启动即按它恢复占空比；`last` 仍只记录最近一次非零亮度，供背光键循环使用。
 
 ---
 
@@ -303,7 +307,7 @@ v1.2 起，`hk_volume_up/down/mute`、`hk_brightness_up/down`、`hk_play_pause`�
 CrosKeys.exe (PyInstaller onefile, windowed, requireAdministrator)
  ├─ ui/            PySide6 界面（theme 双主题 / icons 自绘 SVG / widgets 自绘控件 / pages 5 页 / main 窗口+托盘）
  ├─ i18n.py        中 / 英 / 俄词典与 t() 取词、binding_label() 绑定名
- ├─ engine.py      WH_KEYBOARD_LL 全局低级钩子 + 动作分发 + 双执行器 Runner（fast 快速 / runner 常规）+ 2.5s 轮询 + 锁屏看门狗
+ ├─ engine.py      WH_KEYBOARD_LL 全局低级钩子 + 动作分发 + 双执行器 Runner（fast 快速 / runner 常规）+ 自适应轮询（可见 2.5 s / 隐藏 5 s）+ 充电模式守护 + 锁屏看门狗
  ├─ session.py     WTSQuerySessionInformationW(WTSSessionInfoEx) 判断当前会话是否锁定
  ├─ keys.py        SendInput 封装、扫描码表、tap_combo/tap_key；合成事件带 dwExtraInfo 标记
  ├─ ec.py          ectool 解析（环境变量 > 系统安装 > 内置解压到 %LOCALAPPDATA%\CrosKeys\crosec）+ 封装（PWM/风扇/温度/充电/电池）+ EC 熔断退避 + crosecservice 启停 + crosec 驱动按需安装 + rundll32 锁屏
@@ -368,7 +372,7 @@ CrosKeys.exe (PyInstaller onefile, windowed, requireAdministrator)
 | 配置迁移 | 旧版 config 载入后 `version` 升为 3，补齐 `ui.theme=light`、`ui.language=zh`、`touchpad.enabled=true`，22 条绑定，9 个退役绑定已移除 |
 | 截图核对 | `probe\shot.py [输出目录] [light\|dark] [zh\|en\|ru]` 输出 `{page}_{theme}_{lang}.png`（control / keyboard / device / settings / about），已逐张核对中文亮色、中文暗色、英文亮色、俄文暗色，无溢出/截断 |
 | install.ps1 | 在管理员 PowerShell 下完整跑通：复制、快捷方式、注册计划任务（登录延迟 3s / Highest / Interactive / `--minimized`）、清理旧 Run 值、启动 |
-| 安装一致性 | 备份目录 `CrosKeys.exe` 与 `C:\Program Files\CrosKeys\CrosKeys.exe` SHA-256 均为 `D3DE0395…36162`（v1.6），47,267,377 字节，计划任务 `\CrosKeys` Running；启动日志 `ec: tool=C:\Program Files\crosec\ectool.exe`（系统版本优先） |
+| 安装一致性 | 备份目录 `CrosKeys.exe` 与 `C:\Program Files\CrosKeys\CrosKeys.exe` SHA-256 均为 `488FE032…29331`（v1.7），47,272,198 字节，计划任务 `\CrosKeys` Running；启动日志 `ec: tool=C:\Program Files\crosec\ectool.exe`（系统版本优先） |
 | 亮度步进设置（v1.3） | 设置页「通用」卡片显示「亮度步进」分段（1% / 2% / 5% / 10%，默认 5%），截图核对对齐正常；配置迁移后 `version=4`、`brightness.step=5`，既有 `ui.theme=dark`、22 条绑定与充电设置保持不变 |
 | 设备提示横幅 | 控制中心顶部与关于页均显示琥珀色「仅适用于 Redrix 设备」横幅，中文亮色、俄文暗色截图核对无溢出/截断；仅文字提示，无安装或启动限制 |
 | 开机自启 | 计划任务 `\CrosKeys`，`HKCU\...\Run\CrosKeys` 已删除（单入口） |
@@ -385,7 +389,7 @@ CrosKeys.exe (PyInstaller onefile, windowed, requireAdministrator)
 - 背光只支持 EC 的 PWM 通道 `kb`（本板无 RGB 键盘灯）。
 - 录制按键时请勿按 Win 组合键（Win 是修饰键，不会被当作触发键记录）。
 - 触摸板开关依赖管理员权限；手动启动 exe 会弹 UAC。自启计划任务已带最高权限，不弹。
-- 电池充电设置由 CrosKeys 在登录后写回 EC；EC 自身不保存该模式，若开机后未登录桌面，充电模式维持 EC 上电默认的 NORMAL。
+- 电池充电设置由 CrosKeys 在登录后写回 EC；EC 自身不保存该模式，若开机后未登录桌面，充电模式维持 EC 上电默认的 NORMAL。v1.7 起，程序运行期间每次重新插入充电器后由轮询守护自动恢复为已保存的模式（无需登录，也无需手动切换）。
 - 重新启用触摸板瞬间背光会闪灭约 1 秒后被自动恢复（键盘栈的行为，无法阻止，只能补偿）。
 - 触摸板设备名/ID 依机型而定：代码按 HID 用途页 `UP:000D_U:0005` 匹配，本机匹配到 `HID\ELAN2703&COL02\...`。
 - 主题 / 语言切换会重建整个窗口（侧边栏、页面、托盘图标菜单），正在拖动的滑块或展开的下拉菜单会被关闭；这是预期行为。
@@ -425,7 +429,7 @@ CrosKeys.exe (PyInstaller onefile, windowed, requireAdministrator)
 
 | 项目 | 优化前 → 后 |
 |---|---|
-| 每次 EC 轮询（2.5 s）的 `ectool` 调用 | 每次查 `pwmgetnumfans` + 温度 + 电池 + 充电模式；现在 `fan_count()` 首次成功后缓存（每轮少 1 次进程启动），温度与电池/充电模式按奇偶轮交替（各 5 s 一次，每轮少 2 次） |
+| 每次 EC 轮询（v1.3 时每 2.5 s；v1.7 再降频，见第十九节）的 `ectool` 调用 | 每次查 `pwmgetnumfans` + 温度 + 电池 + 充电模式；现在 `fan_count()` 首次成功后缓存（每轮少 1 次进程启动），温度与电池/充电模式按奇偶轮交替（各 5 s 一次，每轮少 2 次） |
 | 执行器队列 | `list.pop(0)` 的 O(n) 改为 `collections.deque.popleft()`；合并键用 `_pending` 集合去重，排队期间重复提交不再产生空占位；异常统一交给 `Engine._log_exc` 单行记录（不再向无控制台的 exe 打 traceback） |
 | 配置写盘 | `set_backlight()` 仅在 `last` 实际变化时保存；`set_volume()` 去掉无用参数；`fan_count` 缓存减少进程创建 |
 | 日志 | 原来每条日志 `open/close` 一次文件；现在常开 + 每行 flush + 1 MB 轮转 + 线程锁 |
@@ -617,3 +621,57 @@ PyInstaller 把这些文件打进 onefile exe 的 `crosec\` 目录。运行时�
 | 重复实例静默退出 | 以 `--minimized`（计划任务）启动且已有实例在运行时直接退出，不再弹出模态提示框（原先会在后台残留一个等待点击的重复进程） |
 
 验证：`t_unit.py` 新增 autostart 候选目录顺序、已安装不复制、复制到 Program Files、不可写时回退用户目录四项检查，全部 PASS；`install.ps1` 安装后进程、计划任务操作与快捷方式均为 `C:\Program Files\CrosKeys\CrosKeys.exe`，旧 `%LOCALAPPDATA%\Programs\CrosKeys` 已删除，安装文件哈希 `D3DE0395…36162` 与备份一致。
+
+---
+
+## 十九、v1.7：充电状态重插拔恢复、后台资源优化与背光目标持久化（2026-12-28）
+
+### 19.1 重新插拔充电器后保留充电设置
+
+**现象**：在系统运行期间把充电线拔下再插回，设备控制页的「电池充电」开关仍显示关闭，但 EC 已经恢复充电——`ectool chargecontrol` 回到 `normal`。
+
+**根因**：EC 固件在适配器接入（AC 上电事件）时会把 `chargecontrol` 复位为默认的 `normal`。v1.6 只在启动、解锁（`apply_saved_power`）和用户拨动开关时写一次模式，运行期间没有任何校正，所以一插拔就丢失。
+
+**修复**（`engine.py`）：
+
+| 改动 | 说明 |
+|---|---|
+| 充电模式守护 | `_poll_power(check_mode=True)` 读取 `battery_info()` 的 AC 标志与 `charge_mode(force=False)`；若当前模式与期望不一致（`charge_enabled=false` 期望 `idle`，`true` 期望 `normal`）且没有正在进行的开关操作，调用 `_restore_charge()` 写回期望模式并回读确认，日志 `power: charge mode was normal, restored idle ok=True mode=idle` |
+| AC 变化立即检查 | 记录上次 AC 状态 `_ac_last`，插拔瞬间（`power: AC plugged` / `power: AC unplugged`）不等待奇偶轮次，强制立即比对一次模式 |
+| 防竞态 | `_charge_busy` 在 `set_charge()` / `apply_saved_power()` 开始处置位、在 `_apply_charge()` 的 `finally` 中清除；守护看到忙标志时跳过本轮，避免与用户拨动开关互相覆盖 |
+| 文案 | 三语 `dev.ch_desc` 补充「以及重新插拔充电器后都会由 CrosKeys 自动重新应用」 |
+
+### 19.2 后台资源优化
+
+| 改动 | 说明 |
+|---|---|
+| 轮询分级（`POLL_MS_VISIBLE=2500` / `POLL_MS_HIDDEN=5000`） | 窗口隐藏到托盘时定时器间隔改为 5 秒，且每轮**只**读背光占空比（`pwmgetduty kb`）与电池信息（`battery`），不再读风扇转速、温度、占空比；每 2 轮（10 秒）或关闭充电时每轮额外读一次 `chargecontrol` 做模式守护 |
+| 可见时轮询精简 | 窗口显示时 2.5 秒一轮：每轮读转速 + 背光占空比，每 2 轮读电池/充电模式，每 4 轮读风扇占空比 + 温度 |
+| 页面懒加载（`ui/main.py` `_PageMap`） | 启动时只创建控制中心，键盘映射 / 设备控制 / 设置 / 关于在首次进入时才构建；新页面创建时用 `STATE_KEYS` 当前值回填，不显示空白 |
+| 隐藏时状态合并 | 窗口不可见时轮询结果先存入 `_dirty` 集合（同键只留一个），`showEvent` 时统一分发到页面；`hideEvent` / `showEvent` 调用 `engine.set_ui_visible()` 切换轮询档位，显示时立即补一次风扇与亮度同步 |
+| 亮度后台校准降频 | `_watch_hook` 中的亮度校准由固定 8 秒改为可见 15 秒（`BR_SYNC_VISIBLE`）/ 隐藏 60 秒（`BR_SYNC_HIDDEN`） |
+| 切换即时刷新 | `set_fan_mode` / `set_fan_duty_manual` 执行后主动调用 `_refresh_fan_duties()`，不必等下一轮 4 拍才更新界面 |
+| 构建瘦身 | `CrosKeys.spec` 排除 `numpy`：comtypes 的 `_npsupport.py` 会把 numpy 2.5.5 整包拖进构建，exe 从 47.27 MB 膨胀到 59.41 MB；排除后为 47,272,198 字节，归档条目与 v1.6 相同（207 项），仅 `PYZ.pyz` 变化 |
+
+### 19.3 背光目标持久化
+
+实机发现：启动瞬间 `crosecservice` 被停用的过程中 EC 的 `kb` 占空比会瞬时读到 0，`refresh_all` 把 `_bl_target` 记成 0，之后程序不断把用户设定的亮度「恢复」成 0（日志 `backlight: EC duty 6554 != target 0, restored ... read=0`）。
+
+- `config.json` 新增 `backlight.target`（0–100 的期望亮度，未设置过为 `null`；`set_backlight()` 每次写入，含 0，同时仅在大于 0 时更新 `last`，一次写盘完成）。
+- `Engine.__init__` 在接管开启且 `target` 合法时直接以 `ec.pct_to_duty(target)` 初始化 `_bl_target`，不再依赖启动瞬间的 EC 读数。
+- 关闭接管时忽略 `target`，保持原厂行为。
+
+### 19.4 验证与交付
+
+| 测试 | 结果 |
+|---|---|
+| `probe\t_unit.py`（90 项，连续 3 次运行） | 全部 PASS。新增：可见轮询节奏（第 1 拍转速 + 背光、第 2 拍电池 + 充电模式、第 3 拍无温度/电池、第 4 拍占空比 + 温度 + 电池）、隐藏轮询（仅背光 + 电池，第 2 拍加 `chargecontrol`，关闭充电时每拍检查）、隐藏间隔更长、`set_ui_visible` 切换间隔；充电守护（EC 复位后恢复 `idle`、模式一致时不动作、AC 插入强制检查、AC 变化无需模式轮询也恢复、忙时跳过、`apply_saved_power` 恢复、`set_charge` 清忙标志）；背光目标（保存值恢复、EC 读 0 时仍按保存值恢复、`set_backlight(0)` 持久化 `target` 并保留 `last`、`set_backlight(45)` 同时更新两者、关闭接管时忽略） |
+| `probe\t_touch.py` | 全部 PASS。新增：启动时仅构建控制中心（`pages == {"control"}`）、隐藏时后台轮询变慢、隐藏时页面更新延后、显示时补发延迟更新、可见时立即更新 |
+| `probe\t_ui.py` | 主题 / 语言切换、恢复默认绑定正常；`new_page_objects=True`，重置后 `page rebuilt=True current=keyboard bindings=22` |
+| 实机充电守护 | 对安装版执行外部 `ectool.exe chargecontrol normal` 模拟 EC 复位：下一轮轮询即恢复 `idle`，实测 **2.2 秒**（会话锁定期间 4.5 秒，解锁后恢复）；日志 `power: charge mode was normal, restored idle ok=True mode=idle` |
+| 实机后台占用 | 安装版隐藏到托盘 10 秒内仅派生 5 个 `ectool` 进程（约 30 次/分钟；v1.6 可见轮询约 35 次/2.5 秒 ≈ 840 次/分钟）；累计 CPU 时间 0.14 秒；30 秒隐藏期 `ectool` 调用计数 15 次（`pwmgetduty,battery` ×3 + `chargecontrol` ×3），可见 10 秒 16 次 |
+| 截图 | 15 张重新渲染（zh / en 亮色、ru 暗色），关于页与侧边栏显示 1.7，设备页显示 10% 背光 |
+| i18n / 静态审计 | 213 个键 × 三语一致；无未用导入 |
+| 安装 | `install.ps1` 安装到 `C:\Program Files\CrosKeys`，安装目录与备份均为 `488FE032…29331`（47,272,198 字节）；计划任务 `\CrosKeys` Running |
+
+**v1.7 构建**：`CrosKeys.exe` 47,272,198 字节，SHA-256 `488fe032d4061805602676ce795e3ec7999200748706a478d365c28b7b129331`；`CrosKeys-v1.7.zip` 见 Release 说明中的哈希。

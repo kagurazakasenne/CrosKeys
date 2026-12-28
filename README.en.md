@@ -18,14 +18,15 @@ After installing Windows on a Chromebook, the 15 top-row keys are reported as F1
 
 - **Remaps the 15 top-row keys**: Back, Refresh, Fullscreen, Task view, Screenshot, brightness ±, keyboard backlight, Play/Pause, mic mute, mute, volume ±, lock screen — every key can be re-recorded
 - **Media keys ⇄ F1–F12 mode** with one hotkey (default `Ctrl+Alt+F`)
-- **Keyboard backlight**: 0–100% stepless slider, the backlight key cycles 0 / 20 / 40 / 60 / 80 / 100%; takes over the factory auto-backlight and keeps it stopped in the background (if the Startup folder launches it again it is stopped again), so the level you set is never lit up again by key presses
+- **Keyboard backlight**: 0–100% stepless slider, the backlight key cycles 0 / 20 / 40 / 60 / 80 / 100%; takes over the factory auto-backlight and keeps it stopped in the background (if the Startup folder launches it again it is stopped again), so the level you set is never lit up again by key presses; the level is also restored after a restart
 - **Screen brightness**: step 1% / 2% / 5% / 10%, halved while holding the key
 - **Fan**: Auto / Quiet / Balanced / Performance / Manual, live RPM, duty cycle and temperatures
 - **Volume / mic mute / media playback**
-- **CapsLock toggle, touchpad on/off, battery charging on/off** (remembered across reboots)
+- **CapsLock toggle, touchpad on/off, battery charging on/off** (remembered across reboots; the EC resets the charge mode when the charger is replugged and CrosKeys puts your setting back within seconds)
 - **Touchscreen ready**: finger-drag pages with smooth 60 fps kinetic scrolling, sliders follow your finger without scrolling the page, buttons / switches / segmented controls are finger-sized, and the action menu is grouped into categories
 - **Works out of the box**: the Python runtime, PySide6 and all other dependencies, CoolStar `ectool` / `crosecservice` and the crosec driver packages are bundled inside the exe — a fresh Windows install needs no Python, no separate ectool and no VC++ runtime
 - **Light / dark theme, 中文 / English / Русский UI**, switched live
+- **Light in the background**: polling slows down and display-only queries are skipped while the panel is hidden in the tray, pages are built on demand, so the resident footprint stays small
 - Starts with Windows (scheduled task, highest privileges, no UAC prompt); closing the window minimizes to the tray
 
 ## Screenshots
@@ -44,7 +45,7 @@ After installing Windows on a Chromebook, the 15 top-row keys are reported as F1
 
 Everything CrosKeys needs is packed into the exe: the Python runtime, PySide6 and the other libraries, CoolStar `ectool.exe` / `crosecservice.exe` and the crosec driver packages (2.0.7). A fresh Windows install does **not** need Python, a separate ectool or the VC++ runtime; if the crosec driver is missing it is installed automatically on first launch. An existing `C:\Program Files\crosec\` installation is preferred; otherwise the bundled copies are unpacked to `%LOCALAPPDATA%\CrosKeys\crosec\`.
 
-1. Open [Releases](../../releases) and download `CrosKeys-v1.6.zip` (or `CrosKeys.exe` directly).
+1. Open [Releases](../../releases) and download `CrosKeys-v1.7.zip` (or `CrosKeys.exe` directly).
 2. Extract it, open an **administrator PowerShell** in that folder and run:
 
    ```powershell
@@ -116,7 +117,7 @@ Scripts in `probe/` were used during development:
 
 | Script | Purpose |
 |---|---|
-| `t_unit.py` | Pure logic checks (worker queue, config migration, key names, poll alternation, log rotation, bundled ectool resolution / unpacking, key capture, backlight takeover watchdog / drift restore), no hardware access |
+| `t_unit.py` | Pure logic checks (worker queue, config migration, key names, visible / hidden poll cadence, log rotation, bundled ectool resolution / unpacking, key capture, backlight takeover watchdog / drift restore, charge-mode reset recovery, saved backlight target, autostart install dir), no hardware access |
 | `t_brightstep.py` | Brightness steps 1 / 2 / 5% on the real panel |
 | `t_ui.py` | Theme / language switch, reset bindings |
 | `shot.py [dir] [light\|dark] [zh\|en\|ru]` | Renders the 5 pages to PNG |
