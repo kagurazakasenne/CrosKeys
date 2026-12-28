@@ -128,7 +128,7 @@ ZH = {
     "dev.ch_discharge": "强制放电",
     "dev.ch_charging": "正在充电",
     "dev.ch_allowed": "允许充电",
-    "dev.ch_desc": "关闭后 EC 进入 IDLE 模式：插着电源时不再给电池充电，由适配器直接供电，适合长期插电使用以保护电池。此设置写入 config.json，关机 / 重启后由 CrosKeys 自动重新应用。",
+    "dev.ch_desc": "关闭后 EC 进入 IDLE 模式：插着电源时不再给电池充电，由适配器直接供电，适合长期插电使用以保护电池。此设置写入 config.json，关机 / 重启后以及重新插拔充电器后都会由 CrosKeys 自动重新应用。",
 
     # ---- settings --------------------------------------------------------------
     "set.title": "设置",
@@ -364,7 +364,7 @@ EN = {
     "dev.ch_discharge": "Forced discharge",
     "dev.ch_charging": "Charging",
     "dev.ch_allowed": "Charging allowed",
-    "dev.ch_desc": "When off, the EC enters IDLE mode: the battery is no longer charged while plugged in and the adapter powers the system directly — useful for protecting the battery during long plugged-in sessions. The setting is stored in config.json and re-applied by CrosKeys after every shutdown / reboot.",
+    "dev.ch_desc": "When off, the EC enters IDLE mode: the battery is no longer charged while plugged in and the adapter powers the system directly — useful for protecting the battery during long plugged-in sessions. The setting is stored in config.json and re-applied by CrosKeys after every shutdown / reboot and whenever the charger is unplugged and plugged back in.",
 
     "set.title": "Settings",
     "set.subtitle": "Appearance and general options",
@@ -593,7 +593,7 @@ RU = {
     "dev.ch_discharge": "Принудительная разрядка",
     "dev.ch_charging": "Идёт зарядка",
     "dev.ch_allowed": "Зарядка разрешена",
-    "dev.ch_desc": "При отключении EC переходит в режим IDLE: при подключённом питании батарея не заряжается, система питается от адаптера — удобно для защиты батареи при долгой работе от сети. Настройка хранится в config.json и автоматически применяется CrosKeys после каждого выключения / перезагрузки.",
+    "dev.ch_desc": "При отключении EC переходит в режим IDLE: при подключённом питании батарея не заряжается, система питается от адаптера — удобно для защиты батареи при долгой работе от сети. Настройка хранится в config.json и автоматически применяется CrosKeys после каждого выключения / перезагрузки, а также после отключения и повторного подключения зарядного устройства.",
 
     "set.title": "Настройки",
     "set.subtitle": "Внешний вид и общие параметры",

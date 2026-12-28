@@ -46,6 +46,9 @@ def main():
     print("theme:", theme.current(), "lang:", i18n.lang())
 
     # ---- theme -> dark (simulate clicking the segmented control) -----------
+    if theme.current() == "dark":           # start from light so the switch emits
+        win.pages["settings"].theme_seg.setCurrent(0, emit=True)
+        pump(600)
     old_control = win.pages["control"]
     sp = win.pages["settings"]
     sp.theme_seg.setCurrent(1, emit=True)

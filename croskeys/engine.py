@@ -25,6 +25,14 @@ WM_HOOK_REINSTALL = WM_APP + 1
 LRESULT = ctypes.c_ssize_t
 HOOKPROC = ctypes.CFUNCTYPE(LRESULT, ctypes.c_int, wt.WPARAM, wt.LPARAM)
 
+# EC poll cadence: every ectool query is a child process (30-150 ms), so the
+# interval is stretched and the display-only metrics are skipped while the
+# panel is hidden in the tray.
+POLL_MS_VISIBLE = 2500
+POLL_MS_HIDDEN = 5000
+BR_SYNC_VISIBLE = 15.0
+BR_SYNC_HIDDEN = 60.0
+
 user32.SetWindowsHookExW.restype = ctypes.c_void_p
 user32.SetWindowsHookExW.argtypes = [ctypes.c_int, HOOKPROC, ctypes.c_void_p, wt.DWORD]
 user32.CallNextHookEx.restype = LRESULT
@@ -228,6 +236,13 @@ class Engine(QObject):
         # runtime state
         self.kb_duty = 0
         self._bl_target = None      # duty the user asked for (survives EC resets)
+        # the saved level is restored at startup when takeover is on: the EC
+        # PWM may transiently read 0 (crosecservice zeroes it while stopping),
+        # which used to lose the user's level across a restart / reboot
+        tgt = cfg.get("backlight", {}).get("target")
+        if (self.takeover_enabled() and isinstance(tgt, (int, float))
+                and not isinstance(tgt, bool) and 0 <= tgt <= 100):
+            self._bl_target = ec.pct_to_duty(tgt)
         self.fan_mode = cfg.get("fan", {}).get("mode", "auto")
         self.function_mode = cfg.get("function_mode", False)
         self.volume = 50
@@ -248,6 +263,9 @@ class Engine(QObject):
         self._stopped = False
         self._br_gen = 0
         self._poll_tick = 0
+        self.ui_visible = True
+        self._ac_last = None
+        self._charge_busy = False
         self.ec_ok = bool(self.available["ec"])
         self.capslock = False
         self.touchpad_on = True
@@ -348,13 +366,32 @@ class Engine(QObject):
         # warm up COM objects off the main runner so the first key press is fast
         self.fast.submit(self._warm_fast)
         self._fan_timer = QTimer(self)
-        self._fan_timer.setInterval(2500)
+        self._fan_timer.setInterval(self._poll_interval())
         self._fan_timer.timeout.connect(lambda: self.runner.submit(self._poll_fans, coalesce="poll"))
         self._fan_timer.start()
         self._hook_timer = QTimer(self)
         self._hook_timer.setInterval(1000)
         self._hook_timer.timeout.connect(self._watch_hook)
         self._hook_timer.start()
+
+    def _poll_interval(self):
+        return POLL_MS_VISIBLE if self.ui_visible else POLL_MS_HIDDEN
+
+    def set_ui_visible(self, on):
+        """Panel shown / hidden in the tray: slow down background polling and
+        skip display-only queries while hidden."""
+        on = bool(on)
+        if on == self.ui_visible:
+            return
+        self.ui_visible = on
+        t = self._fan_timer
+        if t is not None:
+            t.setInterval(self._poll_interval())
+        if on:
+            if self._bright is not None:
+                self.runner.submit(self._sync_brightness, coalesce="brsync")
+            if self.available["ec"] and not self._locked:
+                self.runner.submit(self._poll_fans, coalesce="poll")
 
     def _warm_fast(self):
         try:
@@ -412,17 +449,18 @@ class Engine(QObject):
     def _poll_fans(self):
         if not self.available["ec"] or self._locked or ec.poll_blocked():
             return
-        rpms = ec.fan_rpms()
-        if not rpms and ec.poll_blocked():
-            self._set_ec_ok(False)
-            self.sig_state.emit("fan_metrics")
-            return
-        # Fan speed / backlight every tick; temperatures and battery on
-        # alternating ticks (5 s each) to cut the ectool process churn.
+        visible = self.ui_visible
         self._poll_tick += 1
         tick = self._poll_tick
-        self.fan_rpms = rpms
-        self.fan_duties = ec.fan_duties()
+        if visible:
+            rpms = ec.fan_rpms()
+            if not rpms and ec.poll_blocked():
+                self._set_ec_ok(False)
+                self.sig_state.emit("fan_metrics")
+                return
+            self.fan_rpms = rpms
+        # keyboard-backlight guard: a single cheap query, always runs so the
+        # level is restored even while the panel is hidden in the tray
         d = ec.kb_get()
         if d is not None:
             target = self._bl_target
@@ -437,18 +475,64 @@ class Engine(QObject):
             if abs(d - self.kb_duty) > 200:
                 self.kb_duty = d
                 self.sig_state.emit("kb")
-        if tick % 2:
-            self.temps = ec.temps()
-        else:
-            m = ec.charge_mode(force=False)
-            if m is not None:
-                self.charge_mode = m
-            b = ec.battery_info()
-            if b:
-                self.battery = b
-            self.sig_state.emit("power")
+        if visible:
+            # slow display-only metrics: duties + temperatures every 4th tick
+            # (10 s), fan RPMs every tick (2.5 s)
+            if tick % 4 == 0:
+                self.fan_duties = ec.fan_duties()
+                self.temps = ec.temps()
+            self.sig_state.emit("fan_metrics")
+        # battery / charger guard: every 2nd tick when visible (5 s); while
+        # hidden the battery is checked every tick (5 s) and the charge mode
+        # every tick when "charging off" is saved (else every 2nd tick) or
+        # immediately when AC presence changes
+        if not visible:
+            self._poll_power(check_mode=(tick % 2 == 0 or not self.charge_enabled))
+        elif tick % 2 == 0:
+            self._poll_power()
         self._set_ec_ok(not ec.poll_blocked())
+
+    def _refresh_fan_duties(self):
+        """Immediate duty read after the user changes the fan mode/duty."""
+        if not self.available["ec"] or self._locked or ec.poll_blocked():
+            return
+        self.fan_duties = ec.fan_duties()
         self.sig_state.emit("fan_metrics")
+
+    def _poll_power(self, check_mode=True):
+        """Battery percentage + charge-mode guard.
+
+        The EC resets chargecontrol to NORMAL whenever the charger is plugged
+        in, so a saved "charging off" preference has to be written back after
+        every replug; a mismatch is also repaired if something else changes
+        the mode behind our back.
+        """
+        b = ec.battery_info()
+        ac_changed = False
+        if b:
+            ac = b.get("ac")
+            prev = self._ac_last
+            self._ac_last = ac
+            self.battery = b
+            if prev is not None and ac != prev:
+                ac_changed = True
+                self.log("power: AC %s" % ("plugged" if ac else "unplugged"))
+        m = ec.charge_mode(force=False) if (check_mode or ac_changed) else None
+        if m is not None:
+            self.charge_mode = m
+            want = "normal" if self.charge_enabled else "idle"
+            if m != want and not self._charge_busy:
+                self._restore_charge(m)
+        self.sig_state.emit("power")
+
+    def _restore_charge(self, seen):
+        want = "normal" if self.charge_enabled else "idle"
+        ok = ec.charge_set(want)
+        cur = ec.charge_mode(force=True)
+        self.charge_mode = cur
+        self.log("power: charge mode was %s, restored %s ok=%s mode=%s" % (
+            seen, want, ok, cur))
+        self.sig_state.emit("power")
 
     def _set_ec_ok(self, ok):
         if bool(ok) != bool(self.ec_ok):
@@ -580,7 +664,8 @@ class Engine(QObject):
                 user32.PostThreadMessageW(self._hook_thread_id, WM_HOOK_REINSTALL, 0, 0)
             # keep the cached brightness in step with external changes; runs on
             # the EC runner so the slow WMI get never delays a brightness key
-            if now - self._last_br_sync >= 8.0:
+            every = BR_SYNC_VISIBLE if self.ui_visible else BR_SYNC_HIDDEN
+            if now - self._last_br_sync >= every:
                 self._last_br_sync = now
                 self.runner.submit(self._sync_brightness, coalesce="brsync")
 
@@ -858,6 +943,7 @@ class Engine(QObject):
 
     def set_charge(self, enabled, save=True):
         self.charge_enabled = bool(enabled)
+        self._charge_busy = True
         self.cfg.setdefault("power", {})["charge_enabled"] = self.charge_enabled
         if save:
             self.cfg.save()
@@ -865,28 +951,35 @@ class Engine(QObject):
         self.runner.submit(lambda e=bool(enabled): self._apply_charge(e), coalesce="charge")
 
     def _apply_charge(self, enabled):
-        if not self.available["ec"]:
-            return
-        ok = ec.charge_set("normal" if enabled else "idle")
-        cur = ec.charge_mode(force=True)
-        self.charge_mode = cur
-        self.log("charge: enabled=%s ok=%s mode=%s" % (enabled, ok, cur))
-        self.sig_state.emit("power")
+        try:
+            if not self.available["ec"]:
+                return
+            ok = ec.charge_set("normal" if enabled else "idle")
+            cur = ec.charge_mode(force=True)
+            self.charge_mode = cur
+            self.log("charge: enabled=%s ok=%s mode=%s" % (enabled, ok, cur))
+            self.sig_state.emit("power")
+        finally:
+            self._charge_busy = False
 
     def apply_saved_power(self):
         """Re-apply the persisted charging preference after startup/unlock."""
         if not self.available["ec"]:
             return
-        want = bool(self.cfg.get("power", {}).get("charge_enabled", True))
-        self.charge_enabled = want
-        want_mode = "normal" if want else "idle"
-        cur = ec.charge_mode(force=True)
-        if cur != want_mode:
-            ok = ec.charge_set(want_mode)
+        self._charge_busy = True
+        try:
+            want = bool(self.cfg.get("power", {}).get("charge_enabled", True))
+            self.charge_enabled = want
+            want_mode = "normal" if want else "idle"
             cur = ec.charge_mode(force=True)
-            self.log("power: re-applied charge_enabled=%s ok=%s mode=%s" % (want, ok, cur))
-        self.charge_mode = cur
-        self.sig_state.emit("power")
+            if cur != want_mode:
+                ok = ec.charge_set(want_mode)
+                cur = ec.charge_mode(force=True)
+                self.log("power: re-applied charge_enabled=%s ok=%s mode=%s" % (want, ok, cur))
+            self.charge_mode = cur
+            self.sig_state.emit("power")
+        finally:
+            self._charge_busy = False
 
     def _read_capslock(self):
         return bool(user32.GetKeyState(0x14) & 1)
@@ -908,6 +1001,7 @@ class Engine(QObject):
             b = ec.battery_info()
             if b:
                 self.battery = b
+                self._ac_last = b.get("ac")
             self.sig_state.emit("kb")
             self.sig_state.emit("power")
         self.capslock = self._read_capslock()
@@ -956,8 +1050,17 @@ class Engine(QObject):
             self.log("set_backlight pct=%s duty=%s ok=%s out=%r read=%s" % (
                 pct, self._bl_target, ok, out, d))
             self.kb_duty = d if d is not None else self._bl_target
-        if pct > 0 and self.cfg.get("backlight", {}).get("last") != pct:
-            self.cfg.setdefault("backlight", {})["last"] = pct
+        # persist the wanted level (0 included) so a restart / reboot restores
+        # exactly this level instead of whatever the EC happens to report
+        bl = self.cfg.setdefault("backlight", {})
+        dirty = False
+        if bl.get("target") != pct:
+            bl["target"] = pct
+            dirty = True
+        if pct > 0 and bl.get("last") != pct:
+            bl["last"] = pct
+            dirty = True
+        if dirty:
             self.cfg.save()
         self.sig_state.emit("kb")
 
@@ -994,6 +1097,7 @@ class Engine(QObject):
         fan["mode"] = mode
         self.cfg.save()
         self.sig_state.emit("fan")
+        self._refresh_fan_duties()
 
     def set_volume(self, pct):
         pct = max(0, min(100, int(round(pct))))
@@ -1019,4 +1123,10 @@ class Engine(QObject):
         self.cfg.setdefault("fan", {})["mode"] = "manual"
         self.fan_mode = "manual"
         self.sig_state.emit("fan")
-        self.runner.submit(lambda p=pct: ec.fan_set_duty(p), coalesce="fan")
+        self.runner.submit(lambda p=pct: self._apply_fan_duty(p), coalesce="fan")
+
+    def _apply_fan_duty(self, pct):
+        if not self.available["ec"]:
+            return
+        ec.fan_set_duty(pct)
+        self._refresh_fan_duties()

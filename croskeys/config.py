@@ -22,7 +22,8 @@ def defaults():
     return {
         "version": 4,
         "function_mode": False,
-        "backlight": {"levels": list(DEFAULT_BACKLIGHT), "last": 60, "takeover": True},
+        "backlight": {"levels": list(DEFAULT_BACKLIGHT), "last": 60, "target": None,
+                      "takeover": True},
         # screen-brightness hotkey granularity in percent (1 / 2 / 5 / 10)
         "brightness": {"step": 5},
         "fan": copy.deepcopy(DEFAULT_FAN),

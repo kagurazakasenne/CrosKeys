@@ -14,7 +14,7 @@ from . import icons, theme
 from .widgets import (Card, KeyCap, Segmented, Separator, Slider, ToggleSwitch,
                       hbox, label, make_button)
 
-APP_VERSION = "1.6"
+APP_VERSION = "1.7"
 
 FAN_MODES = ["auto", "quiet", "balanced", "performance", "manual"]
 

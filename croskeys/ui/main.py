@@ -32,6 +32,44 @@ NAV = [
 STATE_KEYS = ("kb", "fan", "fan_metrics", "brightness", "volume", "function_mode",
               "capslock", "touchpad", "power", "bindings")
 
+PAGE_CLASSES = {
+    "control": ControlPage,
+    "keyboard": KeyboardPage,
+    "device": DevicePage,
+    "settings": SettingsPage,
+    "about": AboutPage,
+}
+
+
+class _PageMap(dict):
+    """Pages are built on first use (the app usually starts minimized in the
+    tray, so constructing all five pages at logon would be wasted RAM/CPU)."""
+
+    def __init__(self, win):
+        super().__init__()
+        self._win = win
+
+    def __missing__(self, key):
+        cls = PAGE_CLASSES.get(key)
+        if cls is None:
+            raise KeyError(key)
+        win = self._win
+        if key == "settings":
+            page = cls(win.engine, win.cfg, on_prefs=win._prefs_changed)
+        elif key == "about":
+            page = cls(win.engine, win.cfg, on_quit=win.quit_app)
+        else:
+            page = cls(win.engine, win.cfg)
+        self[key] = page
+        win.stack.addWidget(page)
+        for k in STATE_KEYS:
+            try:
+                page.on_state(k)
+            except Exception:  # noqa: BLE001
+                win.engine._log_exc("page %s failed on %s:\n%s"
+                                    % (key, k, traceback.format_exc()))
+        return page
+
 
 class MainWindow(QMainWindow):
     def __init__(self, engine: Engine, cfg: Config, app: QApplication):
@@ -48,6 +86,7 @@ class MainWindow(QMainWindow):
         self.pages = {}
         self.nav_items = []
         self.tray = None
+        self._dirty = set()
 
         # connected once: pages are re-created on theme / language changes
         engine.sig_state.connect(self._on_state)
@@ -55,6 +94,7 @@ class MainWindow(QMainWindow):
 
         self._build()
         self._sync_ec_status()
+        engine.set_ui_visible(False)      # hidden until showEvent fires
         QTimer.singleShot(600, self._refresh_about)
 
     # ---------------------------------------------------------------- build ---
@@ -115,16 +155,8 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         h.addWidget(self.stack, 1)
 
-        self.pages = {
-            "control": ControlPage(self.engine, self.cfg),
-            "keyboard": KeyboardPage(self.engine, self.cfg),
-            "device": DevicePage(self.engine, self.cfg),
-            "settings": SettingsPage(self.engine, self.cfg, on_prefs=self._prefs_changed),
-            "about": AboutPage(self.engine, self.cfg, on_quit=self.quit_app),
-        }
-        for key, _, _ in NAV:
-            self.stack.addWidget(self.pages[key])
-        self.go(self._current if self._current in self.pages else "control")
+        self.pages = _PageMap(self)
+        self.go(self._current if self._current in PAGE_CLASSES else "control")
 
         # ---------------- tray ----------------
         if QSystemTrayIcon.isSystemTrayAvailable():
@@ -148,10 +180,11 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------ navigation ---
     def go(self, key):
-        if key not in self.pages:
+        if key not in PAGE_CLASSES:
             return
+        page = self.pages[key]            # built on first visit
         self._current = key
-        self.stack.setCurrentWidget(self.pages[key])
+        self.stack.setCurrentWidget(page)
         for k, item in self.nav_items:
             item.setChecked(k == key)
 
@@ -177,6 +210,7 @@ class MainWindow(QMainWindow):
             self.tray.deleteLater()
             self.tray = None
         self._current = key
+        self._dirty.clear()
         self._build()
         self._sync_ec_status()
         for k in STATE_KEYS:
@@ -214,6 +248,19 @@ class MainWindow(QMainWindow):
         self.quit_app()
 
     # ---------------------------------------------------------------- state ---
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.engine.set_ui_visible(True)
+        if self._dirty:
+            keys = list(self._dirty)
+            self._dirty.clear()
+            for k in keys:
+                self._dispatch_state(k)
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self.engine.set_ui_visible(False)
+
     def _sync_ec_status(self):
         ok = bool(self.engine.available.get("ec")) and bool(self.engine.ec_ok)
         if ok == self._ec_shown:
@@ -226,7 +273,15 @@ class MainWindow(QMainWindow):
         if key == "reset_bindings":
             self.reload_ui("keyboard")
             return
-        for page in self.pages.values():
+        if not self.isVisible():
+            # panel hidden in the tray: just remember what changed and update
+            # the widgets once it is shown again
+            self._dirty.add(key)
+            return
+        self._dispatch_state(key)
+
+    def _dispatch_state(self, key):
+        for page in list(self.pages.values()):
             try:
                 page.on_state(key)
             except Exception:  # noqa: BLE001
@@ -306,7 +361,10 @@ def run():
 
     first, _mutex = _single_instance()
     if not first:
-        QMessageBox.information(None, "CrosKeys", i18n.t("app.running"))
+        # Silent when launched by the logon task: a hidden modal dialog would
+        # otherwise keep a duplicate process alive until someone clicks it.
+        if "--minimized" not in sys.argv:
+            QMessageBox.information(None, "CrosKeys", i18n.t("app.running"))
         return 0
 
     engine = Engine(cfg, log=_file_log)

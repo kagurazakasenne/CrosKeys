@@ -13,8 +13,8 @@ import winreg
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 APP_NAME = "CrosKeys"
 TASK_NAME = "CrosKeys"
-INSTALL_DIR = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")),
-                           "Programs", "CrosKeys")
+INSTALL_DIR = os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"),
+                           APP_NAME)
 EXE_NAME = "CrosKeys.exe"
 
 
@@ -22,21 +22,44 @@ def installed_exe():
     return os.path.join(INSTALL_DIR, EXE_NAME)
 
 
-def _ensure_installed():
-    """Copy the running frozen exe into INSTALL_DIR so autostart points at a
-    stable location instead of a Downloads / temp folder."""
+def _install_candidates():
+    """Preferred machine-wide location first, then the old per-user folder."""
+    dirs = [INSTALL_DIR]
+    lad = os.environ.get("LOCALAPPDATA")
+    if lad:
+        alt = os.path.join(lad, "Programs", APP_NAME)
+        if os.path.normcase(alt) != os.path.normcase(INSTALL_DIR):
+            dirs.append(alt)
+    return dirs
+
+
+def _copy_into(directory):
     src = sys.executable
-    dst = installed_exe()
-    try:
-        if os.path.normcase(os.path.abspath(src)) == os.path.normcase(os.path.abspath(dst)):
-            return dst
-        os.makedirs(INSTALL_DIR, exist_ok=True)
-        tmp = dst + ".new"
-        shutil.copy2(src, tmp)
-        os.replace(tmp, dst)
-        return dst
-    except OSError:
+    dst = os.path.join(directory, EXE_NAME)
+    if os.path.normcase(os.path.abspath(src)) == os.path.normcase(os.path.abspath(dst)):
         return src
+    os.makedirs(directory, exist_ok=True)
+    tmp = dst + ".new"
+    shutil.copy2(src, tmp)
+    os.replace(tmp, dst)
+    return dst
+
+
+def _ensure_installed():
+    """Copy the running frozen exe into INSTALL_DIR (C:\\Program Files\\CrosKeys)
+    so autostart points at a stable location instead of a Downloads / temp
+    folder.  Falls back to the per-user folder when Program Files is not
+    writable."""
+    src = sys.executable
+    for d in _install_candidates():
+        if os.path.normcase(os.path.abspath(src)) == os.path.normcase(os.path.abspath(
+                os.path.join(d, EXE_NAME))):
+            return src
+        try:
+            return _copy_into(d)
+        except OSError:
+            continue
+    return src
 
 
 def _target():

@@ -57,7 +57,10 @@ def main():
     pump(700)
     dev = QTest.createTouchDevice(QInputDevice.DeviceType.TouchScreen)
 
-    # ---- 1. every page has kinetic touch scrolling ------------------------
+    # ---- 1. pages are built lazily; every page has kinetic touch scrolling --
+    check("pages built lazily", set(win.pages) == {"control"}, str(list(win.pages)))
+    for key in ("control", "keyboard", "device", "settings", "about"):
+        win.pages[key]                      # built on first access
     for key, page in win.pages.items():
         vp = page.scroll.viewport()
         rate = QScroller.scroller(vp).scrollerProperties().scrollMetric(
@@ -66,6 +69,26 @@ def main():
               and QScroller.hasScroller(vp) and bool(QScroller.grabbedGesture(vp))
               and rate == QScrollerProperties.FrameRates.Fps60)
         check("scroll gesture armed: %s" % key, ok)
+
+    # ---- 1b. hidden in tray: polling slows down, widget updates deferred ---
+    win.go("device")
+    pump(120)
+    dpage = win.pages["device"]
+    win.hide()
+    pump(120)
+    check("hide slows background polling", engine.ui_visible is False)
+    engine.kb_duty = 65535
+    engine.sig_state.emit("kb")
+    pump(60)
+    check("hidden: page update deferred", dpage.bl_big.text() != "100%", dpage.bl_big.text())
+    win.show()
+    pump(150)
+    check("show flushes deferred updates",
+          engine.ui_visible is True and dpage.bl_big.text() == "100%", dpage.bl_big.text())
+    engine.kb_duty = 0
+    engine.sig_state.emit("kb")
+    pump(60)
+    check("visible: page updates immediately", dpage.bl_big.text() == "0%", dpage.bl_big.text())
 
     # ---- 1b. paint helpers are cached (scroll hot path) -------------------
     from PySide6.QtGui import QFont as _QFont

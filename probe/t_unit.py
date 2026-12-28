@@ -270,7 +270,7 @@ eng.set_capslock(True)
 time.sleep(0.1)
 check("capslock already on -> no tap", caps["taps"] == 1)
 
-# poll alternation
+# poll cadence (visible) and lightweight background polling (hidden)
 calls.clear()
 
 
@@ -298,16 +298,54 @@ try:
     ec.reset_breaker()
     eng.available["ec"] = True
     eng._locked = False
+    eng.charge_enabled = True
+    eng._charge_busy = False
+    eng._ac_last = None
+    eng.ui_visible = True
+    eng._poll_tick = 0
     calls.clear()
     eng._poll_fans()
-    check("poll tick1: temps, no battery", "temps" in calls and "battery" not in calls, str(calls))
-    check("poll tick1: no numfans query", "pwmgetnumfans" not in calls)
+    check("poll tick1: rpms + kb only", "pwmgetfanrpm" in calls and calls.count("pwmgetduty") == 1
+          and "battery" not in calls and "temps" not in calls, str(calls))
     calls.clear()
     eng._poll_fans()
-    check("poll tick2: battery+charge, no temps", "battery" in calls and "chargecontrol" in calls
-          and "temps" not in calls, str(calls))
+    check("poll tick2: battery+charge, no temps/duties", "battery" in calls and "chargecontrol" in calls
+          and "temps" not in calls and calls.count("pwmgetduty") == 1, str(calls))
+    calls.clear()
+    eng._poll_fans()
+    check("poll tick3: no temps/battery", "temps" not in calls and "battery" not in calls, str(calls))
+    calls.clear()
+    eng._poll_fans()
+    check("poll tick4: duties + temps + battery", calls.count("pwmgetduty") == 3 and "temps" in calls
+          and "battery" in calls and "chargecontrol" in calls, str(calls))
+    # hidden in tray: no fan rpms / duties / temps, just the guards
+    eng.ui_visible = False
+    eng._poll_tick = 0
+    calls.clear()
+    eng._poll_fans()
+    check("hidden poll: kb + battery only", calls == ["pwmgetduty", "battery"], str(calls))
+    calls.clear()
+    eng._poll_fans()
+    check("hidden poll 2: + chargecontrol", calls == ["pwmgetduty", "battery", "chargecontrol"], str(calls))
+    # with "charging off" saved the mode is verified on every hidden tick
+    eng.charge_enabled = False
+    calls.clear()
+    eng._poll_fans()
+    check("hidden poll checks mode every tick when charge off",
+          calls[:3] == ["pwmgetduty", "battery", "chargecontrol"]
+          and "pwmgetfanrpm" not in calls and "temps" not in calls, str(calls))
+    eng.charge_enabled = True
+    check("hidden poll interval is longer",
+          eng._poll_interval() == engmod.POLL_MS_HIDDEN > engmod.POLL_MS_VISIBLE)
+    # toggling visibility back must not queue a real-EC poll inside this test
+    eng.available["ec"] = False
+    eng.set_ui_visible(True)
+    check("set_ui_visible toggles interval", eng.ui_visible is True
+          and eng._poll_interval() == engmod.POLL_MS_VISIBLE)
+    eng.available["ec"] = True
 finally:
     ec._run, ec._fan_count = orig_run2, orig_cnt2
+    eng.ui_visible = True
 
 # capture mode: switching / cancelling notifies the old widget; key-ups pass
 cap_events = []
@@ -435,6 +473,130 @@ finally:
     ec._run = orig_run3
     ec.reset_breaker()
 
+# charge-mode guard: EC resets chargecontrol to normal on charger replug
+chg = {"mode": "normal", "sets": [], "ac": True}
+orig_run5 = ec._run
+
+
+def fake_run5(*args, **kw):
+    if args[0] == "battery":
+        flags = "0x07 AC_PRESENT BATT_PRESENT" if chg["ac"] else "0x02 BATT_PRESENT"
+        return (0, "Remaining capacity 1000 mAh\nLast full charge: 2000 mAh\nFlags %s" % flags)
+    if args[0] == "chargecontrol":
+        if len(args) > 1:
+            chg["sets"].append(args[1])
+            chg["mode"] = args[1]
+        return (0, "Charge mode = %s" % chg["mode"].upper())
+    if args[0] == "pwmgetduty":
+        return (0, "Current PWM duty: 1000")
+    return (0, "")
+
+
+try:
+    ec._run = fake_run5
+    ec.reset_breaker()
+    eng.available["ec"] = True
+    eng._ac_last = True
+    eng.charge_enabled = False
+    eng._charge_busy = False
+    chg.update(mode="normal", sets=[])
+    eng._poll_power()
+    check("charge guard restores idle after EC reset", chg["sets"] == ["idle"]
+          and eng.charge_mode == "idle", str(chg))
+    chg["sets"].clear()
+    eng._poll_power()
+    check("charge guard no-op when mode matches", chg["sets"] == [], str(chg))
+    # replug: EC mode is normal again and AC presence comes back
+    eng.charge_enabled = True
+    eng._ac_last = False
+    chg.update(mode="idle", sets=[])
+    eng._poll_power(check_mode=False)
+    check("AC plug-in forces charge-mode check", chg["sets"] == ["normal"]
+          and eng.charge_mode == "normal", str(chg))
+    # hidden polling (no periodic mode query) still reacts to the AC change
+    eng.charge_enabled = False
+    eng._ac_last = False
+    chg.update(mode="normal", sets=[])
+    eng._poll_power(check_mode=False)
+    check("AC change restores idle even without mode poll", chg["sets"] == ["idle"], str(chg))
+    # an in-flight user toggle suppresses the guard for that moment
+    eng._ac_last = True
+    eng._charge_busy = True
+    chg.update(mode="normal", sets=[])
+    eng._poll_power()
+    check("charge guard skipped while apply pending", chg["sets"] == [] and eng._charge_busy)
+    eng._charge_busy = False
+    # startup / unlock path re-applies and clears the busy flag
+    eng.cfg.setdefault("power", {})["charge_enabled"] = False
+    chg.update(mode="normal", sets=[])
+    eng.apply_saved_power()
+    check("apply_saved_power restores saved idle", chg["sets"] == ["idle"]
+          and eng.charge_mode == "idle" and eng._charge_busy is False, str(chg))
+    # set_charge -> _apply_charge clears the busy flag again
+    eng.set_charge(True, save=False)
+    time.sleep(0.15)
+    check("set_charge clears busy flag", eng.charge_enabled is True and eng._charge_busy is False
+          and eng.charge_mode == "normal", str(chg))
+finally:
+    ec._run = orig_run5
+    ec.reset_breaker()
+    eng.charge_enabled = True
+
+# saved backlight level survives restarts (config backlight.target)
+class BlCfg(dict):
+    def __init__(self, data):
+        super().__init__(data)
+        self.saves = 0
+
+    def save(self):
+        self.saves += 1
+
+
+blcfg = BlCfg({"backlight": {"takeover": True, "target": 30, "last": 60,
+                             "levels": [0, 20, 40, 60, 80, 100]},
+               "power": {"charge_enabled": True}, "fan": {"mode": "auto"},
+               "bindings": []})
+eng2 = Engine(blcfg)
+blstate = {"duty": 0}
+orig_run6 = ec._run
+
+
+def fake_run6(*args, **kw):
+    if args[0] == "pwmsetduty":
+        blstate["duty"] = int(args[2])
+        return (0, "PWM set.")
+    if args[0] == "pwmgetduty":
+        return (0, "Current PWM duty: %d" % blstate["duty"])
+    return (0, "")
+
+
+try:
+    check("saved backlight target restored", eng2._bl_target == ec.pct_to_duty(30),
+          str(eng2._bl_target))
+    ec._run = fake_run6
+    ec.reset_breaker()
+    eng2.available["ec"] = True
+    eng2._locked = False
+    eng2._restore_backlight_target()
+    check("saved target restored over EC 0", blstate["duty"] == ec.pct_to_duty(30)
+          and eng2.kb_duty == ec.pct_to_duty(30), str(blstate))
+    eng2.set_backlight(0)
+    check("set_backlight(0) persists target, keeps last", blcfg["backlight"]["target"] == 0
+          and blcfg["backlight"]["last"] == 60 and blcfg.saves == 1, str(blcfg["backlight"]))
+    eng2.set_backlight(45)
+    check("set_backlight(45) persists target and last", blcfg["backlight"]["target"] == 45
+          and blcfg["backlight"]["last"] == 45 and blcfg.saves == 2, str(blcfg["backlight"]))
+finally:
+    ec._run = orig_run6
+    ec.reset_breaker()
+    eng2.runner.stop()
+    eng2.fast.stop()
+blcfg2 = BlCfg({"backlight": {"takeover": False, "target": 30}, "power": {}, "fan": {}})
+eng3 = Engine(blcfg2)
+check("takeover off ignores saved target", eng3._bl_target is None, str(eng3._bl_target))
+eng3.runner.stop()
+eng3.fast.stop()
+
 eng.runner.stop()
 eng.fast.stop()
 time.sleep(0.1)
@@ -462,6 +624,58 @@ finally:
     else:
         os.environ["APPDATA"] = old_appdata
     shutil.rmtree(tmp2, ignore_errors=True)
+
+# ----------------------------------------------------------- autostart dir ---
+from croskeys import autostart as aut
+tmp3 = tempfile.mkdtemp(prefix="ck_auto_")
+old_env = {k: os.environ.get(k) for k in ("ProgramFiles", "LOCALAPPDATA")}
+old_exe = sys.executable
+try:
+    os.environ["ProgramFiles"] = os.path.join(tmp3, "PF")
+    os.environ["LOCALAPPDATA"] = os.path.join(tmp3, "LAD")
+    aut.INSTALL_DIR = os.path.join(tmp3, "PF", "CrosKeys")
+    cands = aut._install_candidates()
+    check("autostart prefers Program Files",
+          cands == [os.path.join(tmp3, "PF", "CrosKeys"),
+                    os.path.join(tmp3, "LAD", "Programs", "CrosKeys")], str(cands))
+    # already running from the Program Files copy -> no copy at all
+    sys.executable = os.path.join(tmp3, "PF", "CrosKeys", "CrosKeys.exe")
+    check("autostart no-op when already installed", aut._ensure_installed() == sys.executable)
+    check("autostart no copy when already installed", not os.path.exists(os.path.join(tmp3, "PF")))
+    # running from elsewhere -> copied into Program Files first
+    src = os.path.join(tmp3, "Downloads", "CrosKeys.exe")
+    os.makedirs(os.path.dirname(src))
+    with open(src, "wb") as f:
+        f.write(b"MZ-test")
+    sys.executable = src
+    got = aut._ensure_installed()
+    want = os.path.join(tmp3, "PF", "CrosKeys", "CrosKeys.exe")
+    check("autostart copies into Program Files", got == want, got)
+    check("autostart copy content", open(want, "rb").read() == b"MZ-test")
+    check("autostart no per-user copy", not os.path.exists(os.path.join(tmp3, "LAD")))
+    # Program Files unwritable -> falls back to the per-user folder
+    os.remove(want)
+    os.makedirs(os.path.join(tmp3, "PF", "CrosKeys"), exist_ok=True)
+    orig_copy = aut._copy_into
+    def fake_copy(directory):
+        if os.path.normcase(directory) == os.path.normcase(os.path.join(tmp3, "PF", "CrosKeys")):
+            raise OSError("denied")
+        return orig_copy(directory)
+    aut._copy_into = fake_copy
+    try:
+        got2 = aut._ensure_installed()
+    finally:
+        aut._copy_into = orig_copy
+    check("autostart falls back to per-user",
+          got2 == os.path.join(tmp3, "LAD", "Programs", "CrosKeys", "CrosKeys.exe"), got2)
+finally:
+    sys.executable = old_exe
+    for k, v in old_env.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+    shutil.rmtree(tmp3, ignore_errors=True)
 
 print("\nRESULT:", "ALL PASS" if not fails else "FAILED: %s" % fails)
 sys.exit(1 if fails else 0)
